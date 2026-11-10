@@ -5,13 +5,13 @@
 - `herd register desk-win ...` reports `unchanged`; `hc templates` lists four roles.
 
 ## desk-win: Boris still has to
-1. Install Tailscale (https://tailscale.com/download) and sign in.
+1. Install Tailscale (https://tailscale.com/download) and sign in. Rename the device to `desk-win` (Tailscale admin console, or `tailscale set --hostname desk-win`): its Windows hostname is `guest`, and the other machines reach it as `HostName desk-win`.
 2. In an ELEVATED PowerShell run the admin steps printed by `install.ps1` and the `administrators_authorized_keys` command printed by `herd sync` (OpenSSH Server, firewall rule for the Tailscale interface, `Disable-NetFirewallRule -Name OpenSSH-Server-In-TCP` (the capability's own allow-from-anywhere rule, which would otherwise make the Tailscale-only rule pointless), key copy, default shell, `PasswordAuthentication no` in `C:\ProgramData\ssh\sshd_config` (the printed one-liner is safe to re-run), then `Restart-Service sshd`).
 3. Re-run `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1` (set `$env:HERD_NAME='desk-win'`).
 4. `ssh desk-win hc --version` must print a version (not verified yet: needs Tailscale and OpenSSH Server).
 
 ## mac and desk-linux
-Follow `docs/new-device.md` on each: Tailscale, `gh auth login`, clone, `./install.sh` (mac: enable Remote Login; Linux: openssh-server). Then `git push` the registration if the installer's push failed, and run `herd sync` on the other devices. Nothing on mac or desk-linux has been verified.
+Follow `docs/new-device.md` on each: Tailscale (device renamed to `mac` / `desk-linux`), `gh auth login`, git identity, clone, `./install.sh` (mac: enable Remote Login; Linux: openssh-server). Then `git push` the registration if the installer's push failed, and run `herd sync` on the other devices. Nothing on mac or desk-linux has been verified.
 
 ## Manual checks
 - In Herdr: Ctrl+Shift+h/j/k/l move between panes; Ctrl+Shift+\ splits right; Ctrl+Shift+- splits down.
