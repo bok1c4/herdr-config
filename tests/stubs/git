@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Test stub: logs "<name> <args>", prints $STUB_DIR/<name>.out, exits with $STUB_DIR/<name>.rc.
+echo "git $*" >> "${STUB_LOG:-/dev/null}"
+[ -f "$STUB_DIR/git.out" ] && cat "$STUB_DIR/git.out"
+if [ -f "$STUB_DIR/git.rc" ]; then exit "$(cat "$STUB_DIR/git.rc")"; fi
+exit 0

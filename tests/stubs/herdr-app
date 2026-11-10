@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Test stub: logs "<name> <args>", prints $STUB_DIR/<name>.out, exits with $STUB_DIR/<name>.rc.
+echo "herdr-app $*" >> "${STUB_LOG:-/dev/null}"
+[ -f "$STUB_DIR/herdr-app.out" ] && cat "$STUB_DIR/herdr-app.out"
+if [ -f "$STUB_DIR/herdr-app.rc" ]; then exit "$(cat "$STUB_DIR/herdr-app.rc")"; fi
+exit 0

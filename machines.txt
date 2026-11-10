@@ -1,0 +1,2 @@
+# herdr machines: <name> <ssh-user> <os: windows|macos|linux>
+desk-win guestinthisbitch windows
