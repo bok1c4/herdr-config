@@ -3,7 +3,12 @@
 
 herd_repo() {
   if [ -n "$HERD_REPO" ]; then printf '%s\n' "$HERD_REPO"; return; fi
-  local src="${BASH_SOURCE[0]}"
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do   # no readlink -f on bash 3.2 / macOS
+    dir="$(cd "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
   (cd "$(dirname "$src")/.." && pwd)
 }
 
@@ -86,27 +91,67 @@ herd_config_apply() {
   herd__install_tree "$repo/core" "$(herd_core_home)" "" || return 1
 }
 
-# Print the lines of top-level section $1 of keys.json $2 as a standalone
-# object. ASSUMPTION: Herdr writes keys.json pretty-printed with 2-space
-# indent, so top-level section keys start at exactly two spaces
-# (`  "global": {`) and end with a line of exactly `  }` or `  },`.
-herd__keys_section() {
-  awk -v sec="$1" '
-    $0 ~ "^  \"" sec "\": *\{" { on=1; print "{"; print "  \"" sec "\": {"; next }
-    on && /^  \},?[ \t\r]*$/ { print "  }"; print "}"; on=0; next }
-    on { sub(/\r$/, ""); print }
+# Extract keys.json sections. $1 = mode, $2 = file.
+#   terminal: prints {"terminal": ...} (an empty object if absent)
+#   base:     prints every section except terminal, global first, then the
+#             rest in file order (e.g. "layout:x", "mod:y"), comma-joined.
+# ASSUMPTION: Herdr writes keys.json pretty-printed with 2-space indent, so
+# top-level section keys start at exactly two spaces (`  "global": {`) and
+# multi-line sections end with a line of exactly `  }` or `  },`. A one-line
+# section (`  "global": {},`) is also handled.
+# Exit codes: 3 = no global section (base mode), 4 = unclosed section.
+herd__keys_extract() {
+  awk -v mode="$1" '
+    { sub(/\r$/, "") }
+    !on && /^  "/ {
+      s = substr($0, 4); i = index(s, "\""); name = substr(s, 1, i - 1)
+      rest = substr(s, i + 1)
+      if (rest !~ /^: *\{/) next
+      if (!(name in text)) order[++n] = name
+      if (rest ~ /\},?[ \t]*$/) {          # one-line section
+        l = $0; sub(/,[ \t]*$/, "", l); text[name] = l; next
+      }
+      on = 1; cur = name; text[cur] = $0; next
+    }
+    on && /^  \},?[ \t]*$/ { text[cur] = text[cur] "\n  }"; on = 0; next }
+    on { text[cur] = text[cur] "\n" $0 }
+    END {
+      if (on) exit 4
+      if (mode == "terminal") {
+        print "{"
+        print ("terminal" in text) ? text["terminal"] : "  \"terminal\": {}"
+        print "}"; exit 0
+      }
+      if (!("global" in text)) exit 3
+      out = text["global"]
+      for (k = 1; k <= n; k++)
+        if (order[k] != "global" && order[k] != "terminal") out = out ",\n" text[order[k]]
+      print "{"; print out; print "}"
+    }
   ' "$2"
 }
 
 herd_config_capture() {
-  local repo app os live
+  local repo app os live base term rc
   repo="$(herd_repo)"; app="$(herd_app_home)"; os="$(herd_os)"
-  mkdir -p "$repo/app" || return 1
-  [ -f "$app/settings.json" ] && cp "$app/settings.json" "$repo/app/settings.json"
   live="$app/keys.json"
   if [ -f "$live" ]; then
-    herd__keys_section global "$live" > "$repo/app/keys.base.json" || return 1
-    herd__keys_section terminal "$live" > "$repo/app/keys.$os.json" || return 1
+    base="$(herd__keys_extract base "$live")"; rc=$?
+    case $rc in
+      0) ;;
+      3) echo "herd: capture: no top-level \"global\" section in $live" >&2; return 1 ;;
+      *) echo "herd: capture: malformed $live (unclosed section)" >&2; return 1 ;;
+    esac
+    term="$(herd__keys_extract terminal "$live")"; rc=$?
+    if [ $rc -ne 0 ] || [ -z "$term" ] || [ -z "$base" ]; then
+      echo "herd: capture: could not extract sections from $live" >&2; return 1
+    fi
+  fi
+  mkdir -p "$repo/app" || return 1
+  if [ -f "$app/settings.json" ]; then cp "$app/settings.json" "$repo/app/settings.json" || return 1; fi
+  if [ -f "$live" ]; then
+    printf '%s\n' "$base" > "$repo/app/keys.base.json" || return 1
+    printf '%s\n' "$term" > "$repo/app/keys.$os.json" || return 1
   fi
 }
 
