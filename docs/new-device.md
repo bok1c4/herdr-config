@@ -7,7 +7,7 @@ One installer per OS. It is idempotent: re-run it any time. Use `--dry-run` (`-D
 1. Install Tailscale (https://tailscale.com/download) and sign in to the same tailnet. Do this before the SSH server steps: the firewall rule is limited to the Tailscale interface, and `ssh <machine>` resolves the name through it.
 2. Install git and the GitHub CLI (https://cli.github.com), then `gh auth login` (also gives agents push access).
 3. Clone: `gh repo clone <owner>/herdr-config ~/code/herdr-config`.
-4. Pick the machine name: set `HERD_NAME=<name>` or accept the prompt (default: short lowercase hostname).
+4. Pick the machine name: set `HERD_NAME=<name>` or accept the prompt (default: the name this device registered with on an earlier run, else the short lowercase hostname). Names match `[a-z0-9][a-z0-9-]{0,31}`; `herd register` rejects anything else (exit 2).
 
 ## macOS (Apple Silicon, US layout)
 

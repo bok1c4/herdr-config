@@ -1,6 +1,7 @@
 # herdr-config bootstrap for Windows 11. Idempotent; safe to re-run. No admin needed.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 [-DryRun]
-# Env: HERD_NAME (machine name; else prompt defaulting to the short hostname).
+# Env: HERD_NAME (machine name; else prompt defaulting to the name saved by an
+# earlier run, else the short hostname).
 # Windows PowerShell 5.1 compatible. Keep this file ASCII.
 param([switch]$DryRun)
 
@@ -63,9 +64,25 @@ function Invoke-Herd {
     try { & $bash $herd @HerdArgs } finally { $ErrorActionPreference = $old }
 }
 
+# The name an earlier `herd register` saved in herd-self (same place bin/herd
+# uses), or $null. A re-run must not register the PC again under its hostname.
+function Saved-Name {
+    $core = Join-Path $env:APPDATA 'herdr-core'
+    if ($env:HERD_CORE_HOME) { $core = $env:HERD_CORE_HOME }
+    $f = Join-Path $core 'herd-self'
+    if (Test-Path -LiteralPath $f) {
+        $n = (Get-Content -Raw -LiteralPath $f) -replace '\s', ''
+        if ($n) { return $n }
+    }
+    return $null
+}
+
+# HERD_NAME, else a prompt (non-interactive: no prompt) defaulting to the saved
+# name, else the short lowercase hostname.
 function Machine-Name {
     if ($env:HERD_NAME) { return $env:HERD_NAME }
-    $def = $env:COMPUTERNAME.ToLower()
+    $def = Saved-Name
+    if (-not $def) { $def = $env:COMPUTERNAME.ToLower() }
     if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
         $a = Read-Host "Machine name [$def]"
         if ($a) { return $a }

@@ -131,3 +131,49 @@ ps1_parse_check() { # file
   local w; w="$(cygpath -w "$1")"
   powershell.exe -NoProfile -Command "\$e=\$null;[void][Management.Automation.Language.Parser]::ParseFile('$w',[ref]\$null,[ref]\$e); if(\$e){\$e|%{\$_.Message}}else{'PARSE_OK'}" 2>&1 | tr -d '\r'
 }
+
+test_install_sh_name_defaults_to_saved_name() {
+  mk_sandbox
+  export HERD_CORE_HOME="$HOME/core-home"; unset HERD_NAME
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  hostname() { echo Guest.local; }
+  assert_eq "guest" "$(inst_name < /dev/null)" "no herd-self: hostname"
+  mkdir -p "$HERD_CORE_HOME"; printf 'desk-linux\r\n' > "$HERD_CORE_HOME/herd-self"
+  assert_eq "desk-linux" "$(inst_name < /dev/null)" "re-run: saved name, not hostname"
+  HERD_NAME=other; assert_eq "other" "$(inst_name < /dev/null)" "HERD_NAME wins"
+}
+
+test_install_ps1_name_defaults_to_saved_name() {
+  command -v powershell.exe >/dev/null 2>&1 || { echo "skip: no powershell.exe"; return 0; }
+  mk_sandbox
+  local ad out; ad="$(cygpath -w "$HOME/AppData/Roaming")"
+  out="$(ps1_run_funcs "Machine-Name Saved-Name" "
+\$env:APPDATA = '$ad'; \$env:COMPUTERNAME = 'GUEST'
+Remove-Item Env:HERD_NAME, Env:HERD_CORE_HOME -ErrorAction SilentlyContinue
+'a=' + (Machine-Name)
+New-Item -ItemType Directory -Force (Join-Path \$env:APPDATA 'herdr-core') | Out-Null
+[IO.File]::WriteAllText((Join-Path \$env:APPDATA 'herdr-core\herd-self'), \"desk-win\`r\`n\")
+'b=' + (Machine-Name)
+\$env:HERD_NAME = 'other'
+'c=' + (Machine-Name)
+")"
+  assert_contains "$out" "a=guest" "no herd-self: hostname: $out"
+  assert_contains "$out" "b=desk-win" "re-run: saved name: $out"
+  assert_contains "$out" "c=other" "HERD_NAME wins: $out"
+}
+
+# Runs PowerShell code ($2) after defining the install.ps1 functions named in
+# $1 (space-separated), taken from its AST so none of its top-level steps run.
+# stdin is /dev/null (no Read-Host prompt). Prints the output, CR stripped.
+ps1_run_funcs() { # "names" code
+  local d f w names; d="$(mktemp -d)"; f="$d/run.ps1"; w="$(cygpath -w "$ROOT/install.ps1")"
+  names="$(printf "'%s'," $1)"; names="${names%,}"
+  {
+    printf '%s\n' "\$ErrorActionPreference = 'Stop'"
+    printf '%s\n' "\$ast = [Management.Automation.Language.Parser]::ParseFile('$w', [ref]\$null, [ref]\$null)"
+    printf '%s\n' "\$want = @($names)"
+    printf '%s\n' "foreach (\$fd in \$ast.FindAll({ param(\$a) \$a -is [Management.Automation.Language.FunctionDefinitionAst] }, \$true)) { if (\$want -contains \$fd.Name) { . ([scriptblock]::Create(\$fd.Extent.Text)) } }"
+    printf '%s\n' "$2"
+  } > "$f"
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$f")" < /dev/null 2>&1 | tr -d '\r'
+}

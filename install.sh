@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # herdr-config bootstrap for macOS and Linux. Idempotent; safe to re-run.
 #   install.sh [--headless] [--dry-run]
-# Env: HERD_NAME (machine name; else prompt defaulting to short hostname).
+# Env: HERD_NAME (machine name; else prompt defaulting to the name saved by an
+# earlier run, else the short hostname).
 # Bash 3.2 compatible.
 
 INSTALL_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -78,10 +79,21 @@ step_ssh_key() {
   say "public key: $(cat "$HOME/.ssh/id_ed25519.pub")"
 }
 
+# The name an earlier `herd register` saved on this machine (its herd-self
+# file), or nothing. A re-run must not register the device a second time
+# under its hostname.
+inst_saved_name() {
+  HERD_REPO="$INSTALL_REPO" HERD_NAME="" HERD_LIB_ONLY=1 bash -c \
+    'source "$HERD_REPO/bin/herd"; [ -f "$(herd_self_file)" ] && herd_self_name' 2>/dev/null
+}
+
+# HERD_NAME, else a prompt (non-interactive: no prompt) defaulting to the
+# saved name, else the short lowercase hostname.
 inst_name() {
   local def
   if [ -n "$HERD_NAME" ]; then printf '%s\n' "$HERD_NAME"; return; fi
-  def="$(hostname 2>/dev/null | cut -d. -f1 | tr 'A-Z' 'a-z')"
+  def="$(inst_saved_name)"
+  [ -n "$def" ] || def="$(hostname 2>/dev/null | cut -d. -f1 | tr 'A-Z' 'a-z')"
   if [ -t 0 ]; then
     local ans; printf 'Machine name [%s]: ' "$def" >&2; read -r ans
     printf '%s\n' "${ans:-$def}"

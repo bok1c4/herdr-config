@@ -212,3 +212,24 @@ test_ssh_block_accepts_new_host_keys() {
   assert_eq "3" "$(grep -c '^  StrictHostKeyChecking accept-new$' "$f")" "one accept-new per host"
   assert_contains "$block" "$(printf 'Host mac\n  HostName mac\n  User boris\n  IdentityFile ~/.ssh/id_ed25519\n  StrictHostKeyChecking accept-new')" "inside the mac block"
 }
+
+test_register_rejects_bad_input() {
+  mk_sync_repo; load_herd
+  echo 'ssh-ed25519 AAAAnew boris@new' > "$HOME/new.pub"
+  local before a rc; before="$(cat "$HERD_REPO/machines.txt" "$HERD_REPO/ssh/authorized_keys")"
+  for a in "Bad_Name boris linux" "-x boris linux" "abcdefghijabcdefghijabcdefghijabc boris linux" "newbox '' linux" "newbox 'a b' linux" "newbox boris win" "newbox boris ''"; do
+    rc=0; eval "herd_self_register $a \"\$HOME/new.pub\"" >/dev/null 2>&1 || rc=$?
+    assert_eq 2 "$rc" "usage error for: $a"
+  done
+  assert_eq "$before" "$(cat "$HERD_REPO/machines.txt" "$HERD_REPO/ssh/authorized_keys")" "repo files untouched"
+  [ ! -e "$HERD_CORE_HOME/herd-self" ] || { echo "herd-self written"; return 1; }
+}
+
+test_register_cli_usage_error() {
+  mk_sync_repo
+  local err rc=0
+  err="$(bash "$ROOT/bin/herd" register Desk-Win boris windows "$HOME/none.pub" 2>&1)" || rc=$?
+  assert_eq 2 "$rc" "exit 2"
+  assert_contains "$err" "usage: register" "message"
+  assert_not_contains "$(cat "$HERD_REPO/machines.txt")" "Desk-Win" "not added"
+}
