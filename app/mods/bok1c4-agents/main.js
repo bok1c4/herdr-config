@@ -8,7 +8,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, focused, run, exec, theme, shared, setShared, setAgentOrder, window, layout } from "herdr";
+import { agents, terminals, focused, run, exec, readTextFile, appHome, theme, shared, setShared, setAgentOrder, window, layout } from "herdr";
 import { SPINNER, SPIN_MS, PULSE, RANK, statusGlyph, statusColor, statusPulse, selfName } from "./status.js";
 
 const FONT = "JetBrains Mono";
@@ -63,9 +63,12 @@ export default class Agents extends View {
     this.folded = new Set();
     // Each agent's last state and when it changed (ms), kept across restarts.
     this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
-    this.self = shared("bok1c4.self") ?? null;
-    if (!this.self) cx.spawn(async (cx) => {
-      this.self = await selfName(exec);
+    // This computer's name (machines() calls it null): the herd name that
+    // `herd config apply` wrote to self.json, else the hostname. Shared as
+    // "bok1c4.self" for other mods; never read back from there (it may be old).
+    this.self = null;
+    cx.spawn(async (cx) => {
+      this.self = await selfName(exec, readTextFile, `${appHome()}/mods/bok1c4-agents/self.json`);
       if (shared("bok1c4.self") !== this.self) setShared("bok1c4.self", this.self);
       cx.notify();
     });

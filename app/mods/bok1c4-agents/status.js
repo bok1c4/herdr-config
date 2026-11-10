@@ -74,14 +74,29 @@ export function machineColors(names) {
   return out;
 }
 
-// "windows" | "linux" | "apple" | "server": the icon to draw (os-<it>.svg).
+// "windows" | "linux" | "apple" | "server": the icon for a remote machine
+// (os-<it>.svg), by its name. This computer: platformOs(window().platform).
 export function machineOs(name) {
   return MACHINE_OS[name] ?? "server";
 }
 
-// This computer's name (machines() and spaces() say null for it): its short
-// lowercase hostname, else "local". Pass herdr's `exec`.
-export async function selfName(exec) {
+// window().platform ("windows" | "macos" | "linux") -> the icon name.
+export function platformOs(platform) {
+  return { windows: "windows", macos: "apple", linux: "linux" }[platform] ?? "server";
+}
+
+// This computer's name (machines() and spaces() say null for it): the herd
+// name `herd config apply` wrote to `file` (a mod's self.json,
+// {"name":"desk-win"}), else the short lowercase hostname, else "local".
+// Pass herdr's `exec` and `readTextFile`.
+export async function selfName(exec, readTextFile, file) {
+  if (readTextFile && file) {
+    try {
+      const text = await readTextFile(file);
+      const name = text ? String(JSON.parse(text).name ?? "").trim() : "";
+      if (name) return name;
+    } catch {}
+  }
   try {
     const r = await exec("hostname", []);
     const h = r.code === 0 ? r.stdout.trim().split(".")[0].toLowerCase() : "";

@@ -163,3 +163,31 @@ test_ssh_block_orphan_begin_keeps_rest() {
   herd_install_ssh_block "$f"
   assert_eq "$once" "$(cat "$f")" "idempotent after repair"
 }
+
+test_register_writes_self_file() {
+  mk_sync_repo; load_herd
+  echo 'ssh-ed25519 AAAAkey1 boris@desk-win' > "$HOME/k.pub"
+  assert_eq "unchanged" "$(herd_self_register desk-win boris windows "$HOME/k.pub")" "repo unchanged"
+  assert_eq "desk-win" "$(cat "$HERD_CORE_HOME/herd-self")" "self file"
+  assert_eq "unchanged" "$(herd_self_register desk-win boris windows "$HOME/k.pub")" "idempotent"
+  assert_eq "desk-win" "$(cat "$HERD_CORE_HOME/herd-self")" "self file again"
+}
+
+test_self_name_env_file_hostname_order() {
+  mk_sync_repo; load_herd; unset HERD_NAME
+  hostname() { echo MAC; }
+  assert_eq "mac" "$(herd_self_name)" "hostname when no file"
+  mkdir -p "$HERD_CORE_HOME"; printf ' desk-linux \r\n' > "$HERD_CORE_HOME/herd-self"
+  assert_eq "desk-linux" "$(herd_self_name)" "file beats hostname (trimmed)"
+  HERD_NAME=x; assert_eq "x" "$(herd_self_name)" "env beats file"
+}
+
+test_sync_self_from_file() {
+  sync_fixture; unset HERD_NAME
+  hostname() { echo guest; }
+  mkdir -p "$HERD_CORE_HOME"; echo desk-win > "$HERD_CORE_HOME/herd-self"
+  local out; out="$(herd_sync)"
+  assert_contains "$out" "desk-win self" "self recognised"
+  assert_not_contains "$(cat "$STUB_LOG")" "hc machine add desk-win" "no add self"
+  assert_not_contains "$(cat "$STUB_LOG")" "desk-win true" "no ssh to self"
+}

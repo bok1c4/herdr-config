@@ -104,3 +104,39 @@ test_mods_check() {
   done
   [ "$n" -gt 0 ] || echo "skip: no bok1c4-* mods installed"
 }
+
+test_apply_writes_self_json() {
+  mk_sandbox; load_herd
+  export HERD_REPO="$(mktemp -d)/repo" HERD_NAME=desk-win
+  local a="$HERD_REPO/app" h="$HOME/.config/herdr-app"
+  mkdir -p "$a/mods/bok1c4-one" "$a/mods/other" "$HERD_REPO/core"
+  echo 'export default 1;' > "$a/mods/bok1c4-one/main.js"
+  echo 'export default 1;' > "$a/mods/other/main.js"
+  HERD_OS=linux herd_config_apply
+  assert_eq '{"name":"desk-win"}' "$(cat "$h/mods/bok1c4-one/self.json")" "self.json installed"
+  [ ! -e "$a/mods/bok1c4-one/self.json" ] || { echo "self.json written into the repo"; return 1; }
+  [ ! -e "$h/mods/other/self.json" ] || { echo "self.json in a non-bok1c4 mod"; return 1; }
+}
+
+test_apply_without_self_name() {
+  mk_sandbox; load_herd
+  export HERD_REPO="$(mktemp -d)/repo"; unset HERD_NAME
+  hostname() { echo stranger; }
+  local a="$HERD_REPO/app" h="$HOME/.config/herdr-app"
+  mkdir -p "$a/mods/bok1c4-one" "$HERD_REPO/core" "$h/mods/bok1c4-one"
+  echo 'export default 1;' > "$a/mods/bok1c4-one/main.js"
+  echo '{"name":"old"}' > "$h/mods/bok1c4-one/self.json"
+  local rc=0; HERD_OS=linux herd_config_apply || rc=$?
+  assert_eq 0 "$rc" "apply succeeds without a self name"
+  [ ! -e "$h/mods/bok1c4-one/self.json" ] || { echo "stale self.json kept"; return 1; }
+}
+
+test_mods_read_self_and_platform() {
+  local f
+  for f in "$ROOT"/app/mods/bok1c4-spaces/main.js "$ROOT"/app/mods/bok1c4-agents/main.js; do
+    assert_contains "$(cat "$f")" 'self.json' "$f reads self.json"
+    assert_not_contains "$(cat "$f")" 'shared("bok1c4.self") ??' "$f does not trust the cached shared name"
+  done
+  assert_contains "$(cat "$ROOT/app/mods/bok1c4-spaces/main.js")" 'platformOs(window()' "local OS from window().platform"
+  assert_contains "$(cat "$ROOT/app/mods/_shared/status.js")" 'export function platformOs' "platformOs exported"
+}

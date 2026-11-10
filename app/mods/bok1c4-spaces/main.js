@@ -5,12 +5,13 @@
 // under it, indented, each with its status glyph. Worktrees nest under their
 // checkout; after a space's name, its repo/branch/ahead/behind only where
 // unusual. Click to switch, right-click for its menu, drag to reorder.
-// OS comes from the machine's name (status.js machineOs): a mod can't read machines.txt.
+// OS: this computer from window().platform; others by name (status.js machineOs:
+// a mod cannot read machines.txt). This computer is named from self.json (apply).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, terminals, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
-import { SPINNER, SPIN_MS, PULSE, PALETTE, statusGlyph, statusColor, statusPulse, topStatus, machineColors, machineOs, selfName } from "./status.js";
+import { spaces, machines, panes, terminals, run, openOverlay, exec, readTextFile, appHome, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { SPINNER, SPIN_MS, PULSE, PALETTE, statusGlyph, statusColor, statusPulse, topStatus, machineColors, machineOs, platformOs, selfName } from "./status.js";
 
 const FONT = "JetBrains Mono";
 const ICONS = "mods/bok1c4-spaces";
@@ -84,10 +85,12 @@ export default class Spaces extends View {
     this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
     for (const state of Object.values(this.reconnecting)) state.busy = false;
     this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
-    // This computer's name for its row (machines() calls it null).
-    this.self = shared("bok1c4.self") ?? null;
-    if (!this.self) cx.spawn(async (cx) => {
-      this.self = await selfName(exec);
+    // This computer's name (machines() calls it null): the herd name that
+    // `herd config apply` wrote to self.json, else the hostname. Shared as
+    // "bok1c4.self" for other mods; never read back from there (it may be old).
+    this.self = null;
+    cx.spawn(async (cx) => {
+      this.self = await selfName(exec, readTextFile, `${appHome()}/mods/bok1c4-spaces/self.json`);
       if (shared("bok1c4.self") !== this.self) setShared("bok1c4.self", this.self);
       cx.notify();
     });
@@ -356,7 +359,7 @@ export default class Spaces extends View {
           localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
           cx.notify();
         })
-        .child(svg(`${ICONS}/os-${machineOs(name)}.svg`).size(14).flex_none().text_color(color))
+        .child(svg(`${ICONS}/os-${m ? machineOs(name) : platformOs(window()?.platform)}.svg`).size(14).flex_none().text_color(color))
         .when(!collapsed, el => el.child(div().flex_shrink(0).max_w(130).truncate().text_color(color).child(name))
           .when(!m, el => el.child(div().flex_none().text_color(t.muted).child("· here")))
           .when(offline && !rebuilt, el => el.child(div().flex_none().text_color(t.muted).child(state)))

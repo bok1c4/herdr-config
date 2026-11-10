@@ -87,6 +87,25 @@ herd__sync_shared() {
   done
 }
 
+# Tell the installed bok1c4-* mods this machine's herd name: Herdr has no
+# command to set shared state from outside, so each gets a generated
+# self.json ({"name":"desk-win"}; never in the repo). No known name: any old
+# self.json goes and the mods fall back to the hostname. Never fails apply.
+herd__install_self() {
+  local repo="$1" app="$2" self d m f want
+  self="$(herd_self_name 2>/dev/null)"
+  for d in "$repo"/app/mods/bok1c4-*/; do
+    [ -d "$d" ] || continue
+    m="$(basename "$d")"; f="$app/mods/$m/self.json"
+    [ -d "$app/mods/$m" ] || continue
+    if [ -z "$self" ]; then rm -f "$f" 2>/dev/null; continue; fi
+    want="{\"name\":\"$self\"}"
+    [ -f "$f" ] && [ "$(cat "$f" 2>/dev/null)" = "$want" ] && continue
+    printf '%s\n' "$want" > "$f" 2>/dev/null || echo "herd: could not write $f" >&2
+  done
+  return 0
+}
+
 herd_config_apply() {
   local headless=0 repo app os tmp
   [ "$1" = "--headless" ] && headless=1
@@ -95,6 +114,7 @@ herd_config_apply() {
     app="$(herd_app_home)"
     herd__sync_shared "$repo" || return 1
     herd__install_tree "$repo/app" "$app" herd__skip_app || return 1
+    herd__install_self "$repo" "$app"
     if [ -f "$repo/app/keys.base.json" ]; then
       tmp="$(mktemp)" || return 1
       herd_build_keys "$os" > "$tmp" || { rm -f "$tmp"; return 1; }
@@ -176,9 +196,26 @@ herd_machines() {
   tr -d '\r' < "$f" | awk 'NF && $1 !~ /^#/ { print $1, $2, $3 }'
 }
 
+# This machine's herd name: $HERD_NAME, else the name `herd register` saved
+# in <core home>/herd-self, else the machines.txt entry matching the hostname.
+herd_self_file() { printf '%s\n' "$(herd_core_home)/herd-self"; }
+
+# Save <name> to the herd-self file (rewritten only when it differs).
+herd__write_self() {
+  local f; f="$(herd_self_file)"
+  [ -n "$1" ] || return 0
+  if [ -f "$f" ] && [ "$(tr -d ' \t\r\n' < "$f")" = "$1" ]; then return 0; fi
+  mkdir -p "$(dirname "$f")" && printf '%s\n' "$1" > "$f"
+}
+
 herd_self_name() {
   if [ -n "$HERD_NAME" ]; then printf '%s\n' "$HERD_NAME"; return; fi
-  local h n rest
+  local h n rest f
+  f="$(herd_self_file)"
+  if [ -f "$f" ]; then
+    n="$(tr -d ' \t\r\n' < "$f")"
+    if [ -n "$n" ]; then printf '%s\n' "$n"; return; fi
+  fi
   h="$(hostname 2>/dev/null | cut -d. -f1 | tr 'A-Z' 'a-z')"
   [ -n "$h" ] || return 0
   while read -r n rest; do
@@ -233,7 +270,9 @@ herd_merge_keys() {
   done < "$src"
 }
 
-# Add machines line + pubkey to the repo if missing. Prints changed|unchanged.
+# Add machines line + pubkey to the repo if missing. Prints changed|unchanged
+# (about the repo files). Also remembers <name> as this machine's herd name
+# in <core home>/herd-self (see herd_self_name).
 herd_self_register() {
   local name="$1" user="$2" os="$3" pub="$4" repo mf ak before after
   repo="$(herd_repo)"; mf="$repo/machines.txt"; ak="$repo/ssh/authorized_keys"
@@ -247,6 +286,7 @@ herd_self_register() {
   fi
   [ -f "$pub" ] && herd_merge_keys "$pub" "$ak"
   after="$(cat "$mf" "$ak" | cksum)"
+  herd__write_self "$name" || return 1
   if [ "$before" = "$after" ]; then echo unchanged; else echo changed; fi
   return 0
 }
