@@ -7,7 +7,8 @@ TOP=/home/u/code/prtf
 WT=/home/u/code/prtf-wt/fix-x
 
 # $1 = extra override rules (printf format, first match wins), put before the defaults.
-# Defaults: repo present at $TOP, worktree absent, branch absent, origin/HEAD set, fetch ok.
+# Defaults: repo present at $TOP, worktree absent, branch absent (local and on
+# origin), origin/HEAD set, fetch ok, common git dir $TOP/.git.
 mk_dispatch() {
   mk_sandbox; load_herd
   export HERD_REPO="$(mktemp -d)/repo"; mkdir -p "$HERD_REPO"
@@ -18,6 +19,8 @@ mk_dispatch() {
     printf 'rev-parse --git-dir|1|\n'
     printf 'rev-parse --verify --quiet origin/HEAD|0|\n'
     printf 'rev-parse --verify --quiet refs/heads/|1|\n'
+    printf 'rev-parse --verify --quiet refs/remotes/|1|\n'
+    printf 'rev-parse --git-common-dir|0|%s/.git\n' "$TOP"
   } > "$STUB_DIR/hc.rules"
   cp "$STUB_DIR/hc.rules" "$STUB_DIR/git.rules"
   echo "agent://addr1" > "$STUB_DIR/hc.run.out"
@@ -196,4 +199,101 @@ test_fanout_default_machines() {
   out="$(herd_fanout "$TASKS")"
   assert_contains "$out" "t-one -> local" "local first"
   assert_contains "$out" "t-two -> mac" "then mac"
+}
+
+# Item 5: exit 5 (worktree exists) is not a reason to fail over.
+test_fanout_already_dispatched_no_failover() {
+  mk_fanout "worktree list|0|worktree /home/u/code/prtf-wt/t-one\n"
+  grep -v '^worktree list|0|worktree /home/u/code/prtf-wt/t-one$' "$STUB_DIR/git.rules" > "$STUB_DIR/g" && mv "$STUB_DIR/g" "$STUB_DIR/git.rules"
+  printf -- '- t-one: first\n' > "$TASKS"
+  rc=0; out="$(herd_fanout "$TASKS" mac local 2>/dev/null)" || rc=$?
+  assert_contains "$out" "t-one already dispatched on mac" "reported"
+  assert_not_contains "$out" "t-one -> local" "no duplicate on local"
+  assert_not_contains "$(cat "$STUB_LOG")" "hc run" "no agent started"
+  assert_eq 0 "$rc" "re-run is not a failure"
+}
+
+test_fanout_run_failure_no_failover() {
+  mk_fanout 'run --bg --on mac|1|\n'
+  printf -- '- t-one: first\n' > "$TASKS"
+  rc=0; out="$(herd_fanout "$TASKS" mac local 2>/dev/null)" || rc=$?
+  assert_contains "$out" "t-one not dispatched" "not dispatched"
+  assert_eq "1" "$(grep -c '^hc run' "$STUB_LOG")" "only the mac attempt"
+  assert_eq 1 "$rc" "nonzero"
+}
+
+test_fanout_repo_missing_fails_over() {
+  mk_fanout 'exec --on mac git -C code/prtf rev-parse --show-toplevel|128|\n'
+  printf -- '- t-one: first\n' > "$TASKS"
+  out="$(herd_fanout "$TASKS" mac local 2>/dev/null)"
+  assert_contains "$out" "t-one -> local" "exit 4 fails over"
+}
+
+# Item 6: tasks.md inside a worktree still names the main repo.
+test_fanout_repo_name_from_worktree() {
+  mk_fanout
+  { printf 'rev-parse --show-toplevel|0|/home/u/code/prtf-wt/feat\n'; printf 'rev-parse --git-common-dir|0|/home/u/code/prtf/.git\n'; cat "$STUB_DIR/git.rules"; } > "$STUB_DIR/g" && mv "$STUB_DIR/g" "$STUB_DIR/git.rules"
+  printf -- '- t-one: first\n' > "$TASKS"
+  out="$(herd_fanout "$TASKS" mac)"
+  assert_contains "$(cat "$STUB_LOG")" "hc exec --on mac git -C code/prtf rev-parse --show-toplevel" "repo is prtf"
+  assert_not_contains "$(cat "$STUB_LOG")" "code/feat" "not the worktree dir"
+}
+
+test_repo_name_real_worktree() {
+  local d real_path; d="$(mktemp -d)"
+  real_path="$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$ROOT/tests/stubs" | paste -sd: -)"
+  (
+    export PATH="$real_path"; load_herd
+    git init -q "$d/myrepo" && mkdir -p "$d/myrepo/sub"
+    git -C "$d/myrepo" -c user.name=t -c user.email=t@x.test commit -q --allow-empty -m init
+    git -C "$d/myrepo" worktree add -q -b feat "$d/myrepo-wt/feat"
+    mkdir -p "$d/myrepo-wt/feat/docs"
+    assert_eq myrepo "$(herd__repo_name "$d/myrepo")" "main checkout"
+    assert_eq myrepo "$(herd__repo_name "$d/myrepo/sub")" "subdir"
+    assert_eq myrepo "$(herd__repo_name "$d/myrepo-wt/feat")" "worktree"
+    assert_eq myrepo "$(herd__repo_name "$d/myrepo-wt/feat/docs")" "worktree subdir"
+    herd__repo_name "$d" >/dev/null 2>&1 && { echo "outside a repo must fail"; exit 1; }
+    exit 0
+  )
+}
+
+# Item 7: a branch that only exists on origin is checked out from it.
+test_dispatch_remote_only_branch_tracks_origin() {
+  mk_dispatch 'rev-parse --verify --quiet refs/remotes/origin/fix-x|0|\n'
+  herd_dispatch mac implementer prtf fix-x "Fix" >/dev/null
+  log="$(cat "$STUB_LOG")"
+  assert_contains "$log" "worktree add --track -b fix-x $WT origin/fix-x" "tracks origin/fix-x"
+  assert_not_contains "$log" "$WT origin/HEAD" "not re-created from origin/HEAD"
+}
+
+# Item 8: this machine's own name means local.
+test_dispatch_self_name_is_local() {
+  mk_dispatch
+  export HERD_NAME=desk-win
+  herd_dispatch desk-win reviewer prtf fix-x "Review it" >/dev/null
+  log="$(cat "$STUB_LOG")"
+  assert_not_contains "$log" "--on" "no --on"
+  assert_not_contains "$log" "hc exec" "no exec"
+  assert_contains "$log" "hc run --bg --cwd $WT --name fix-x reviewer Review it" "local run"
+}
+
+test_fanout_self_name_is_local() {
+  mk_fanout
+  export HERD_NAME=desk-win
+  printf -- '- a-one: do one\n- b-two: do two\n' > "$TASKS"
+  out="$(herd_fanout "$TASKS" desk-win mac)"
+  assert_contains "$out" "a-one -> local" "self mapped to local"
+  assert_contains "$out" "b-two -> mac" "mac"
+  assert_not_contains "$(cat "$STUB_LOG")" "--on desk-win" "never --on self"
+}
+
+test_fanout_default_machines_skip_self() {
+  mk_fanout
+  export HERD_NAME=desk-win
+  printf -- '- t-one: first\n- t-two: second\n- t-three: third\n' > "$TASKS"
+  echo '[{"name":"desk-win"},{"name":"mac"}]' > "$STUB_DIR/hc.machine-ls.out"
+  out="$(herd_fanout "$TASKS")"
+  assert_contains "$out" "t-one -> local" "local"
+  assert_contains "$out" "t-two -> mac" "mac"
+  assert_contains "$out" "t-three -> local" "self listed by hc is not a second local slot"
 }

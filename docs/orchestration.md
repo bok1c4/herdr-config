@@ -11,4 +11,6 @@ Roles (`core/templates/`, run with `hc run <role> "<task>"`, add `--on <machine>
 
 Commands: `herd status`, `herd dispatch <machine> <role> <repo> <branch> "<task>"`, `herd fanout <tasks.md> [machines...]`, `herd config apply|capture`.
 
+Machines: `<machine>` is a `machines.txt` name or `local` (the machine you are on). This machine's own name also means `local`. `herd fanout` moves a task to the next machine only when one is offline or lacks the repo; an existing worktree is reported as `<branch> already dispatched on <machine>` (re-running a tasks.md does not duplicate agents). `<repo>` for fanout is the main checkout's name, also when tasks.md sits in a worktree. A branch that exists only on origin is checked out tracking `origin/<branch>`.
+
 `tasks.md`: one task per line, `- <branch>: <task text>`, where `<branch>` matches `[a-z0-9][a-z0-9-]{0,31}`.

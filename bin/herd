@@ -368,6 +368,27 @@ herd__on() {
 
 herd__valid_branch() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]]; }
 
+# A machine argument equal to this machine's herd name means `local` (hc has
+# no machine entry for the machine it runs on).
+herd__local_if_self() {
+  local self; self="$(herd_self_name)"
+  if [ -n "$self" ] && [ "$1" = "$self" ]; then echo local; else printf '%s\n' "$1"; fi
+}
+
+# Name of the repo that contains directory $1: the main checkout's directory,
+# also from inside a linked worktree (whose own top-level is the branch dir).
+# Uses the common git dir, resolved relative to $1 (no --path-format: older
+# git echoes unknown rev-parse options instead of failing).
+herd__repo_name() {
+  local dir="$1" cdir
+  cdir="$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null | tr -d '\r' | head -n 1)"
+  [ -n "$cdir" ] || return 1
+  case "$cdir" in /*|[A-Za-z]:*) ;; *) cdir="$dir/$cdir" ;; esac
+  if [ -d "$cdir" ]; then cdir="$(cd "$cdir" && pwd)" || return 1; fi
+  cdir="${cdir%/}"
+  basename "$(dirname "$cdir")"
+}
+
 # herd_dispatch <machine> <role> <repo> <branch> <task>
 # `hc exec` runs argv with no shell and (with --on) starts in the machine's
 # home, so nothing relies on ~ or POSIX utilities: the repo's absolute path on
@@ -383,6 +404,7 @@ herd_dispatch() {
   case "$role" in planner|implementer|reviewer|tester) ;;
     *) echo "herd: unknown role '$role' (planner|implementer|reviewer|tester)" >&2; return 2 ;;
   esac
+  m="$(herd__local_if_self "$m")"
 
   if [ "$m" != local ] && ! hc exec --on "$m" git --version >/dev/null 2>&1; then
     echo "herd: $m is offline" >&2; return 3
@@ -407,6 +429,11 @@ herd_dispatch() {
   if herd__on "$m" git -C "$top" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null 2>&1; then
     herd__on "$m" git -C "$top" worktree add "$wt" "$branch" >/dev/null 2>&1 \
       || { echo "herd: worktree add failed on $m" >&2; return 1; }
+  elif herd__on "$m" git -C "$top" rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null 2>&1; then
+    # pushed from another machine: continue that branch, tracking origin
+    herd__on "$m" git -C "$top" worktree add --track -b "$branch" "$wt" "origin/$branch" >/dev/null 2>&1 \
+      || { echo "herd: worktree add failed on $m" >&2; return 1; }
+    created=1
   else
     base=HEAD
     herd__on "$m" git -C "$top" rev-parse --verify --quiet origin/HEAD >/dev/null 2>&1 && base=origin/HEAD
@@ -428,19 +455,24 @@ herd_dispatch() {
 }
 
 # herd_fanout <tasks.md> [machines...]
+# Each task goes to the next machine; it moves on to the following machine only
+# when that one is offline (3) or lacks the repo (4). A worktree that already
+# exists (5) means the task was dispatched before: reported, not duplicated.
 herd_fanout() {
-  local file="$1" dir top repo line branch task i=0 n k m rc
+  local file="$1" dir repo line branch task i=0 n k m rc
   shift
   [ -f "$file" ] || { echo "herd: fanout: $file not found" >&2; return 2; }
   dir="$(cd "$(dirname "$file")" && pwd)"
-  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)"
-  [ -n "$top" ] || { echo "herd: fanout: $file is not inside a git repo" >&2; return 2; }
-  repo="$(basename "$top")"
+  repo="$(herd__repo_name "$dir")"
+  [ -n "$repo" ] || { echo "herd: fanout: $file is not inside a git repo" >&2; return 2; }
   local machines=()
-  if [ $# -gt 0 ]; then machines=("$@")
+  if [ $# -gt 0 ]; then
+    for m in "$@"; do machines[${#machines[@]}]="$(herd__local_if_self "$m")"; done
   else
     machines=(local)
-    while read -r m; do [ -n "$m" ] && machines[${#machines[@]}]="$m"; done < <(herd__hc_machine_names)
+    while read -r m; do
+      [ -n "$m" ] && [ "$(herd__local_if_self "$m")" != local ] && machines[${#machines[@]}]="$m"
+    done < <(herd__hc_machine_names)
   fi
   n=${#machines[@]}
   local summary="" failed=0
@@ -452,12 +484,19 @@ herd_fanout() {
     else
       echo "herd: skipping malformed task line: $line" >&2; continue
     fi
-    local done_on=""
+    local done_on="" dup_on=""
     for ((k = 0; k < n; k++)); do
       m="${machines[$(( (i + k) % n ))]}"
-      if herd_dispatch "$m" implementer "$repo" "$branch" "$task"; then done_on="$m"; break; fi
+      rc=0; herd_dispatch "$m" implementer "$repo" "$branch" "$task" || rc=$?
+      case "$rc" in
+        0) done_on="$m"; break ;;
+        5) dup_on="$m"; break ;;
+        3|4) ;;
+        *) break ;;
+      esac
     done
     if [ -n "$done_on" ]; then summary="$summary$branch -> $done_on"$'\n'
+    elif [ -n "$dup_on" ]; then summary="$summary$branch already dispatched on $dup_on"$'\n'
     else summary="$summary$branch not dispatched"$'\n'; failed=1; fi
     i=$((i + 1))
   done < "$file"

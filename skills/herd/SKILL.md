@@ -15,11 +15,15 @@ description: Use when syncing Herdr config between machines or splitting work ac
 | `herd config capture` | Copy this machine's live app settings and keys back into the repo. |
 | `herd sync` | Pull the repo and apply the config. |
 | `herd status` | Every machine from `hc machine ls` plus local, with live agents and status icons. |
-| `herd dispatch <machine> <role> <repo> <branch> "<task>"` | On that machine: `git fetch`, create the worktree, then start the agent in it. |
-| `herd fanout <tasks.md> [machines...]` | Dispatch every task in a tasks.md, round-robin over online machines. |
-| `herd register <name> <user> <os>` | Add a machine to `machines.txt`. |
+| `herd dispatch <machine> <role> <repo> <branch> "<task>"` | On that machine: `git fetch`, create the worktree (a branch that exists only as `origin/<branch>` is checked out tracking it), then start the agent in it. |
+| `herd fanout <tasks.md> [machines...]` | Dispatch every task in a tasks.md, round-robin over online machines. A task moves to the next machine only when one is offline or lacks the repo; a task whose worktree already exists is reported as `<branch> already dispatched on <machine>`, so re-running a tasks.md does not duplicate agents. |
+| `herd register <name> <user> <os>` | Add a machine to `machines.txt` (name `[a-z0-9-]{1,32}`, os `windows`/`macos`/`linux`). |
 
 `sync`, `status`, `dispatch`, `fanout`, `register` are part of the interface; use `herd` with no arguments to see which exist on this machine.
+
+## Machine names
+
+`<machine>` is a name from `machines.txt` (as shown by `hc machine ls`), or `local` for the machine you are on. This machine's own name (`herd-self`) also means `local`, so `herd dispatch desk-win ...` works on desk-win itself. Without machine arguments `herd fanout` uses `local` plus every machine in `hc machine ls`.
 
 ## tasks.md
 
