@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# herd: sync Herdr config across machines. Plain bash (3.2 compatible), no jq.
+
+herd_repo() {
+  if [ -n "$HERD_REPO" ]; then printf '%s\n' "$HERD_REPO"; return; fi
+  local src="${BASH_SOURCE[0]}"
+  (cd "$(dirname "$src")/.." && pwd)
+}
+
+herd_os() {
+  if [ -n "$HERD_OS" ]; then printf '%s\n' "$HERD_OS"; return; fi
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) echo windows ;;
+    Darwin) echo macos ;;
+    *) echo linux ;;
+  esac
+}
+
+herd_app_home() { printf '%s\n' "${HERDR_APP_HOME:-$HOME/.config/herdr-app}"; }
+
+herd_core_home() {
+  if [ -n "$HERD_CORE_HOME" ]; then printf '%s\n' "$HERD_CORE_HOME"; return; fi
+  if [ "$(herd_os)" = windows ]; then printf '%s\n' "$APPDATA/herdr-core"
+  else printf '%s\n' "$HOME/.config/herdr-core"; fi
+}
+
+# keys.json = app/keys.base.json + app/keys.<os>.json. Each part is a
+# pretty-printed top-level object; top-level keys are disjoint. We strip the
+# first and last line (the outer braces) of each and join with a comma.
+herd_build_keys() {
+  local os="$1" repo base over
+  repo="$(herd_repo)"
+  base="$repo/app/keys.base.json"; over="$repo/app/keys.$os.json"
+  [ -f "$base" ] || { echo "herd: missing $base" >&2; return 1; }
+  [ -f "$over" ] || { echo "herd: missing $over" >&2; return 1; }
+  printf '{\n%s,\n%s\n}\n' \
+    "$(sed '1d;$d' "$base" | tr -d '\r')" "$(sed '1d;$d' "$over" | tr -d '\r')"
+}
+
+# Copy src to dest; back up a differing dest as <dest>.bak-<timestamp>.
+herd_install_file() {
+  local src="$1" dest="$2"
+  mkdir -p "$(dirname "$dest")" || return 1
+  if [ -e "$dest" ]; then
+    cmp -s "$src" "$dest" && return 0
+    mv "$dest" "$dest.bak-$(date +%Y%m%d-%H%M%S)" || return 1
+  fi
+  cp "$src" "$dest"
+}
+
+# Install files under $1 (a repo subtree) into $2, skipping paths for which
+# the optional filter function $3 returns 0 (relative path argument).
+herd__install_tree() {
+  local srcdir="$1" destdir="$2" skip="$3" f rel
+  [ -d "$srcdir" ] || return 0
+  while IFS= read -r f; do
+    rel="${f#"$srcdir"/}"
+    if [ -n "$skip" ] && "$skip" "$rel"; then continue; fi
+    herd_install_file "$f" "$destdir/$rel" || return 1
+  done < <(find "$srcdir" -type f | sort)
+}
+
+herd__skip_app() {
+  case "$1" in
+    keys.*.json|mods/_shared|mods/_shared/*) return 0 ;;
+    view.json|shared.json|seen.json|installed.json|window*.json|*.error) return 0 ;;
+    data/*|layouts/.state/*) return 0 ;;
+  esac
+  return 1
+}
+
+herd_config_apply() {
+  local headless=0 repo app os tmp
+  [ "$1" = "--headless" ] && headless=1
+  repo="$(herd_repo)"; os="$(herd_os)"
+  if [ "$headless" -eq 0 ]; then
+    app="$(herd_app_home)"
+    herd__install_tree "$repo/app" "$app" herd__skip_app || return 1
+    if [ -f "$repo/app/keys.base.json" ]; then
+      tmp="$(mktemp)" || return 1
+      herd_build_keys "$os" > "$tmp" || { rm -f "$tmp"; return 1; }
+      herd_install_file "$tmp" "$app/keys.json"; local rc=$?
+      rm -f "$tmp"; [ $rc -eq 0 ] || return $rc
+    fi
+  fi
+  herd__install_tree "$repo/core" "$(herd_core_home)" "" || return 1
+}
+
+# Print the lines of top-level section $1 of keys.json $2 as a standalone
+# object. ASSUMPTION: Herdr writes keys.json pretty-printed with 2-space
+# indent, so top-level section keys start at exactly two spaces
+# (`  "global": {`) and end with a line of exactly `  }` or `  },`.
+herd__keys_section() {
+  awk -v sec="$1" '
+    $0 ~ "^  \"" sec "\": *\{" { on=1; print "{"; print "  \"" sec "\": {"; next }
+    on && /^  \},?[ \t\r]*$/ { print "  }"; print "}"; on=0; next }
+    on { sub(/\r$/, ""); print }
+  ' "$2"
+}
+
+herd_config_capture() {
+  local repo app os live
+  repo="$(herd_repo)"; app="$(herd_app_home)"; os="$(herd_os)"
+  mkdir -p "$repo/app" || return 1
+  [ -f "$app/settings.json" ] && cp "$app/settings.json" "$repo/app/settings.json"
+  live="$app/keys.json"
+  if [ -f "$live" ]; then
+    herd__keys_section global "$live" > "$repo/app/keys.base.json" || return 1
+    herd__keys_section terminal "$live" > "$repo/app/keys.$os.json" || return 1
+  fi
+}
+
+herd_usage() {
+  echo "usage: herd config apply [--headless] | herd config capture" >&2
+}
+
+herd_main() {
+  case "$1 $2" in
+    "config apply") shift 2; herd_config_apply "$@" ;;
+    "config capture") herd_config_capture ;;
+    *) herd_usage; return 2 ;;
+  esac
+}
+
+[ -n "$HERD_LIB_ONLY" ] || herd_main "$@"
