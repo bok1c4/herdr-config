@@ -5,8 +5,8 @@ Syncs Herdr (terminal/agent app) configuration across Windows, macOS and Linux m
 ## New device
 
 1. Install Tailscale and join the tailnet (do this first: the SSH rules and `ssh <machine>` need it).
-2. Run `gh auth login`.
-3. Clone this repo to `~/code/herdr-config`.
+2. Run `gh auth login` and choose HTTPS (or let it upload your SSH key).
+3. Clone this repo: `gh repo clone bok1c4/herdr-config ~/code/herdr-config` (Windows PowerShell: `"$HOME\code\herdr-config"`).
 4. Run the installer for your OS (`install.sh` or `install.ps1`). It also switches Herdr to the `bok1c4` layout when the Herdr window is open; if not, it prints `herdr-app do layout.switch --name bok1c4`.
 5. Run the printed admin steps (SSH server), then re-run the installer.
 6. Sign in to Claude.
