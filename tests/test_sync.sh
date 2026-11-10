@@ -117,7 +117,7 @@ test_sync_offline() {
 
 test_sync_pull_failure_stops() {
   sync_fixture
-  echo 1 > "$STUB_DIR/git.rc"
+  echo "pull|1|" > "$STUB_DIR/git.rules"
   local rc=0; herd_sync >/dev/null 2>&1 || rc=$?
   [ "$rc" -ne 0 ] || { echo "expected non-zero"; return 1; }
   assert_not_contains "$(cat "$STUB_LOG")" "hc machine add" "no add"
@@ -190,4 +190,15 @@ test_sync_self_from_file() {
   assert_contains "$out" "desk-win self" "self recognised"
   assert_not_contains "$(cat "$STUB_LOG")" "hc machine add desk-win" "no add self"
   assert_not_contains "$(cat "$STUB_LOG")" "desk-win true" "no ssh to self"
+}
+
+test_sync_no_upstream_skips_pull() {
+  sync_fixture
+  printf '@{u}|128|\n' > "$STUB_DIR/git.rules"
+  local out rc=0; out="$(herd_sync 2>&1)" || rc=$?
+  assert_eq 0 "$rc" "exit 0: $out"
+  assert_contains "$out" "herd: no upstream for" "message"
+  assert_contains "$out" "skipping pull" "message2"
+  assert_not_contains "$(cat "$STUB_LOG")" "pull --ff-only" "no pull"
+  assert_contains "$(cat "$STUB_LOG")" "hc machine add desk-linux" "sync continued"
 }

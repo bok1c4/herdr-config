@@ -308,7 +308,11 @@ herd__admin_keys_step() {
 herd_sync() {
   local repo os self ak n u o present rc
   repo="$(herd_repo)"; os="$(herd_os)"
-  git -C "$repo" pull --ff-only || { echo "herd: git pull failed; aborting sync" >&2; return 1; }
+  if git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+    git -C "$repo" pull --ff-only || { echo "herd: git pull failed; aborting sync" >&2; return 1; }
+  else
+    echo "herd: no upstream for $(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null); skipping pull"
+  fi
   if [ -n "$HERD_HEADLESS" ]; then herd_config_apply --headless || return 1; else herd_config_apply || return 1; fi
   if [ "$os" = windows ]; then
     herd__admin_keys_step

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for install.sh (dry-run), install.ps1 (-DryRun), and the shell guard.
 
-STEPS_ALL="prerequisites herdr-app herdr-core claude-code ssh-key register sync path-herd shell-guard admin-steps checklist"
+STEPS_ALL="prerequisites herdr-app herdr-core claude-code ssh-key register sync layout path-herd shell-guard admin-steps checklist"
 
 dry_steps() { # args to install.sh -> step names, one per line
   bash "$ROOT/install.sh" "$@" | sed -n 's/^\[dry-run\] step: //p'
@@ -60,7 +60,7 @@ test_install_ps1_dry_run() {
   out="$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ps1" -DryRun 2>&1 | tr -d '\r')"; rc=$?
   assert_eq 0 "$rc" "exit code: $out"
   got="$(printf '%s\n' "$out" | sed -n 's/^\[dry-run\] step: //p' | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "prerequisites herdr-app herdr-core claude-code ssh-key register sync path-herd autostart admin-steps checklist" "$got" "ps1 steps"
+  assert_eq "prerequisites herdr-app herdr-core claude-code ssh-key register sync layout path-herd autostart admin-steps checklist" "$got" "ps1 steps"
 }
 
 test_remote_installer_curl_failure_is_fatal() {
@@ -83,4 +83,28 @@ test_remote_installer_runs_downloaded_script() {
   INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
   echo 'echo ran-ok' > "$STUB_DIR/curl.out"
   assert_eq ran-ok "$(run_remote_installer https://x.test/i.sh sh)" "runs script"
+}
+
+test_layout_step_switches_when_window_runs() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  local out; out="$(step_layout)"
+  assert_contains "$(cat "$STUB_LOG")" "herdr-app status" "probes window"
+  assert_contains "$(cat "$STUB_LOG")" "herdr-app do layout.switch --name bok1c4" "switches"
+}
+
+test_layout_step_prints_command_when_window_closed() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  echo 1 > "$STUB_DIR/herdr-app.rc"
+  local out; out="$(step_layout)"
+  assert_contains "$out" "herdr-app do layout.switch --name bok1c4" "prints command"
+  assert_not_contains "$(cat "$STUB_LOG")" "herdr-app do" "no switch"
+}
+
+test_layout_step_skipped_headless() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  HEADLESS=1; step_layout
+  assert_not_contains "$(cat "$STUB_LOG")" "herdr-app" "no app call"
 }

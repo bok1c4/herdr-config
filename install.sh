@@ -111,6 +111,19 @@ step_sync() {
   "$INSTALL_REPO/bin/herd" sync || warn "herd sync reported a problem; re-run later"
 }
 
+# The shown layout lives in Herdr's shared state, not settings.json: switch it
+# through the running window, or print the command for the person to run.
+step_layout() {
+  [ "$HEADLESS" -eq 1 ] && return 0
+  step layout || return 0
+  have herdr-app || { say "herdr-app not found; later run: herdr-app do layout.switch --name bok1c4"; return 0; }
+  if herdr-app status >/dev/null 2>&1; then
+    herdr-app do layout.switch --name bok1c4 >/dev/null 2>&1 || warn "layout switch failed; run: herdr-app do layout.switch --name bok1c4"
+  else
+    say "Herdr window is not running. Open it, then run: herdr-app do layout.switch --name bok1c4"
+  fi
+}
+
 step_path_herd() {
   step path-herd || return 0
   mkdir -p "$HOME/.local/bin"
@@ -170,6 +183,7 @@ install_main() {
   step_ssh_key
   step_register
   step_sync
+  step_layout
   step_path_herd
   step_shell_guard
   step_admin_steps

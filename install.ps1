@@ -146,6 +146,20 @@ if (Step 'sync') {
     if ($LASTEXITCODE -ne 0) { Warn 'herd sync reported a problem; re-run later' }
 }
 
+if (Step 'layout') {
+    # The shown layout lives in Herdr's shared state, not settings.json: switch it
+    # through the running window, or print the command for the person to run.
+    $cmd = 'herdr-app do layout.switch --name bok1c4'
+    if (-not (Have 'herdr-app')) { Say "herdr-app not found; later run: $cmd" }
+    else {
+        $rc = Invoke-Native { herdr-app status }
+        if ($rc -eq 0) {
+            $rc = Invoke-Native { herdr-app do layout.switch --name bok1c4 }
+            if ($rc -ne 0) { Warn "layout switch failed; run: $cmd" }
+        } else { Say "Herdr window is not running. Open it, then run: $cmd" }
+    }
+}
+
 if (Step 'path-herd') {
     $bash = Find-Bash
     $dir = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'
