@@ -74,12 +74,26 @@ herd__skip_app() {
   return 1
 }
 
+# app/mods/_shared/status.js is the one source of the status helper: copy it
+# into every app/mods/bok1c4-*/ mod (in the repo, so the committed copies
+# never drift) before installing. _shared itself is never installed.
+herd__sync_shared() {
+  local mods="$1/app/mods" src d
+  src="$mods/_shared/status.js"
+  [ -f "$src" ] || return 0
+  for d in "$mods"/bok1c4-*/; do
+    [ -d "$d" ] || continue
+    cmp -s "$src" "$d/status.js" || cp "$src" "$d/status.js" || return 1
+  done
+}
+
 herd_config_apply() {
   local headless=0 repo app os tmp
   [ "$1" = "--headless" ] && headless=1
   repo="$(herd_repo)"; os="$(herd_os)"
   if [ "$headless" -eq 0 ]; then
     app="$(herd_app_home)"
+    herd__sync_shared "$repo" || return 1
     herd__install_tree "$repo/app" "$app" herd__skip_app || return 1
     if [ -f "$repo/app/keys.base.json" ]; then
       tmp="$(mktemp)" || return 1
