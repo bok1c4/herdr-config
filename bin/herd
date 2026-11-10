@@ -301,11 +301,13 @@ herd__on() {
 herd__valid_branch() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]]; }
 
 # herd_dispatch <machine> <role> <repo> <branch> <task>
-# Remote paths are passed literally as ~/code/... (quoted, so only the remote
-# shell expands ~; POSIX shells and PowerShell both do). Local uses $HOME.
+# `hc exec` runs argv with no shell and (with --on) starts in the machine's
+# home, so nothing relies on ~ or POSIX utilities: the repo's absolute path on
+# the target is resolved by that machine's own git (relative to home), and
+# everything else is git with absolute paths.
 # Exit: 2 usage, 3 offline, 4 repo missing, 5 worktree exists.
 herd_dispatch() {
-  local m="$1" role="$2" repo="$3" branch="$4" task="$5" base out
+  local m="$1" role="$2" repo="$3" branch="$4" task="$5" top wt created=0 base
   if [ $# -ne 5 ] || [ -z "$m" ] || [ -z "$task" ] || ! herd__valid_branch "$branch" \
      || ! [[ "$repo" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; then
     echo "herd: usage: dispatch <machine> <role> <repo> <branch> <task> (branch [a-z0-9-]{1,32})" >&2; return 2
@@ -313,31 +315,48 @@ herd_dispatch() {
   case "$role" in planner|implementer|reviewer|tester) ;;
     *) echo "herd: unknown role '$role' (planner|implementer|reviewer|tester)" >&2; return 2 ;;
   esac
-  if [ "$m" = local ]; then base="$HOME/code"; else base='~/code'; fi
-  local rp="$base/$repo" wt="$base/$repo-wt/$branch"
 
-  if [ "$m" != local ] && ! hc exec --on "$m" true >/dev/null 2>&1; then
+  if [ "$m" != local ] && ! hc exec --on "$m" git --version >/dev/null 2>&1; then
     echo "herd: $m is offline" >&2; return 3
   fi
-  if ! herd__on "$m" git -C "$rp" fetch --quiet >/dev/null 2>&1; then
-    echo "herd: ~/code/$repo not found on $m" >&2; return 4
+  if [ "$m" = local ]; then top="$(git -C "$HOME/code/$repo" rev-parse --show-toplevel 2>/dev/null)"
+  else top="$(hc exec --on "$m" git -C "code/$repo" rev-parse --show-toplevel 2>/dev/null)"; fi
+  top="$(printf '%s\n' "$top" | tr -d '\r' | head -n 1)"
+  if [ -z "$top" ]; then echo "herd: ~/code/$repo not found on $m" >&2; return 4; fi
+  wt="$top-wt/$branch"
+
+  if ! herd__on "$m" git -C "$top" fetch --quiet >/dev/null 2>&1; then
+    echo "herd: fetch failed on $m; using local refs" >&2
   fi
-  local exists=1
-  if [ "$m" = local ]; then [ -e "$wt" ] || exists=0
-  else hc exec --on "$m" test -e "$wt" >/dev/null 2>&1 || exists=0; fi
-  if [ "$exists" -eq 1 ]; then
+
+  local want have
+  want="$(printf '%s' "$wt" | sed 's,[\\],/,g')"
+  have="$(herd__on "$m" git -C "$top" worktree list --porcelain 2>/dev/null | tr -d '\r' | sed 's,[\\],/,g' | grep -xF -- "worktree $want" || true)"
+  if [ -n "$have" ] || herd__on "$m" git -C "$wt" rev-parse --git-dir >/dev/null 2>&1; then
     echo "herd: ~/code/$repo-wt/$branch already exists on $m" >&2; return 5
   fi
-  if herd__on "$m" git -C "$rp" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null 2>&1; then
-    herd__on "$m" git -C "$rp" worktree add "$wt" "$branch" >/dev/null || { echo "herd: worktree add failed on $m" >&2; return 1; }
+
+  if herd__on "$m" git -C "$top" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null 2>&1; then
+    herd__on "$m" git -C "$top" worktree add "$wt" "$branch" >/dev/null 2>&1 \
+      || { echo "herd: worktree add failed on $m" >&2; return 1; }
   else
-    herd__on "$m" git -C "$rp" worktree add -b "$branch" "$wt" origin/HEAD >/dev/null || { echo "herd: worktree add failed on $m" >&2; return 1; }
+    base=HEAD
+    herd__on "$m" git -C "$top" rev-parse --verify --quiet origin/HEAD >/dev/null 2>&1 && base=origin/HEAD
+    herd__on "$m" git -C "$top" worktree add -b "$branch" "$wt" "$base" >/dev/null 2>&1 \
+      || { echo "herd: worktree add failed on $m" >&2; return 1; }
+    created=1
   fi
-  if [ "$m" = local ]; then
-    hc run --bg --cwd "$wt" --name "$branch" "$role" "$task"
-  else
-    hc run --bg --on "$m" --cwd "$wt" --name "$branch" "$role" "$task"
+
+  local rc=0
+  if [ "$m" = local ]; then hc run --bg --cwd "$wt" --name "$branch" "$role" "$task" || rc=$?
+  else hc run --bg --on "$m" --cwd "$wt" --name "$branch" "$role" "$task" || rc=$?; fi
+  if [ "$rc" -ne 0 ]; then
+    herd__on "$m" git -C "$top" worktree remove --force "$wt" >/dev/null 2>&1
+    if [ "$created" -eq 1 ]; then herd__on "$m" git -C "$top" branch -D "$branch" >/dev/null 2>&1; fi
+    echo "herd: hc run failed on $m; cleaned up $wt" >&2
+    return "$rc"
   fi
+  return 0
 }
 
 # herd_fanout <tasks.md> [machines...]

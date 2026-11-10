@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 # Test stub: logs "<name> <args>", prints $STUB_DIR/<name>.out, exits with $STUB_DIR/<name>.rc.
+# Optional $STUB_DIR/git.rules, lines "<substring>|<rc>|<output>": first line whose substring
+# occurs in the full argument string wins (overrides git.out/git.rc).
 echo "git $*" >> "${STUB_LOG:-/dev/null}"
+if [ -f "$STUB_DIR/git.rules" ]; then
+  while IFS='|' read -r pat rrc rout; do
+    [ -n "$pat" ] || continue
+    case "$*" in *"$pat"*)
+      [ -n "$rout" ] && printf '%s\n' "$rout"
+      exit "${rrc:-0}" ;;
+    esac
+  done < "$STUB_DIR/git.rules"
+fi
 [ -f "$STUB_DIR/git.out" ] && cat "$STUB_DIR/git.out"
 if [ -f "$STUB_DIR/git.rc" ]; then exit "$(cat "$STUB_DIR/git.rc")"; fi
 exit 0

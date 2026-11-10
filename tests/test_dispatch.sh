@@ -3,11 +3,23 @@
 
 load_herd() { HERD_LIB_ONLY=1 source "$ROOT/bin/herd"; }
 
-# Default: reachable, repo present, worktree absent, branch absent.
+TOP=/home/u/code/prtf
+WT=/home/u/code/prtf-wt/fix-x
+
+# $1 = extra override rules (printf format, first match wins), put before the defaults.
+# Defaults: repo present at $TOP, worktree absent, branch absent, origin/HEAD set, fetch ok.
 mk_dispatch() {
   mk_sandbox; load_herd
   export HERD_REPO="$(mktemp -d)/repo"; mkdir -p "$HERD_REPO"
-  printf 'test -e|1|\nrev-parse --verify|1|\n' > "$STUB_DIR/hc.rules"
+  {
+    [ -n "$1" ] && printf "$1"
+    printf 'rev-parse --show-toplevel|0|%s\n' "$TOP"
+    printf 'worktree list|0|worktree %s\n' "$TOP"
+    printf 'rev-parse --git-dir|1|\n'
+    printf 'rev-parse --verify --quiet origin/HEAD|0|\n'
+    printf 'rev-parse --verify --quiet refs/heads/|1|\n'
+  } > "$STUB_DIR/hc.rules"
+  cp "$STUB_DIR/hc.rules" "$STUB_DIR/git.rules"
   echo "agent://addr1" > "$STUB_DIR/hc.run.out"
 }
 
@@ -15,19 +27,33 @@ test_dispatch_new_branch() {
   mk_dispatch
   out="$(herd_dispatch mac implementer prtf fix-x "Fix the bug")"
   log="$(cat "$STUB_LOG")"
-  assert_contains "$log" "fetch --quiet" "fetch"
-  assert_contains "$log" "worktree add -b fix-x ~/code/prtf-wt/fix-x origin/HEAD" "new branch"
-  assert_contains "$log" "hc run --bg --on mac --cwd ~/code/prtf-wt/fix-x --name fix-x implementer Fix the bug" "run"
+  assert_contains "$log" "hc exec --on mac git -C code/prtf rev-parse --show-toplevel" "resolve top"
+  assert_contains "$log" "git -C $TOP fetch --quiet" "fetch"
+  assert_contains "$log" "worktree add -b fix-x $WT origin/HEAD" "new branch"
+  assert_contains "$log" "hc run --bg --on mac --cwd $WT --name fix-x implementer Fix the bug" "run"
   assert_contains "$out" "agent://addr1" "address printed"
+  assert_not_contains "$log" "~" "no tilde passed"
+  assert_not_contains "$log" "test -e" "no POSIX test"
+}
+
+test_dispatch_strips_cr_in_top() {
+  mk_dispatch 'rev-parse --show-toplevel|0|C:/Users/u/code/prtf\r\n'
+  herd_dispatch mac implementer prtf fix-x "Fix" >/dev/null
+  assert_contains "$(cat "$STUB_LOG")" "--cwd C:/Users/u/code/prtf-wt/fix-x --name" "cr stripped"
 }
 
 test_dispatch_existing_branch() {
-  mk_dispatch
-  printf 'test -e|1|\n' > "$STUB_DIR/hc.rules"   # worktree absent, branch check succeeds
+  mk_dispatch 'rev-parse --verify --quiet refs/heads/|0|\n'
   herd_dispatch mac implementer prtf fix-x "Fix" >/dev/null
   log="$(cat "$STUB_LOG")"
-  assert_contains "$log" "worktree add ~/code/prtf-wt/fix-x fix-x" "existing branch"
+  assert_contains "$log" "worktree add $WT fix-x" "existing branch"
   assert_not_contains "$log" "worktree add -b" "no -b"
+}
+
+test_dispatch_no_origin_head() {
+  mk_dispatch 'rev-parse --verify --quiet origin/HEAD|1|\n'
+  herd_dispatch mac implementer prtf fix-x "Fix" >/dev/null
+  assert_contains "$(cat "$STUB_LOG")" "worktree add -b fix-x $WT HEAD" "falls back to HEAD"
 }
 
 test_dispatch_offline() {
@@ -40,21 +66,57 @@ test_dispatch_offline() {
 }
 
 test_dispatch_repo_missing() {
-  mk_dispatch
-  printf 'fetch|128|\n' > "$STUB_DIR/hc.rules"
+  mk_dispatch 'rev-parse --show-toplevel|128|\n'
   rc=0; err="$(herd_dispatch mac implementer prtf fix-x "Fix" 2>&1)" || rc=$?
   assert_eq 4 "$rc" "exit 4"
   assert_contains "$err" "herd: ~/code/prtf not found on mac" "message"
   assert_not_contains "$(cat "$STUB_LOG")" "hc run" "no run"
 }
 
+test_dispatch_fetch_failure_continues() {
+  mk_dispatch 'fetch|1|\n'
+  err="$(herd_dispatch mac implementer prtf fix-x "Fix" 2>&1 >/dev/null)"
+  assert_contains "$err" "herd: fetch failed on mac; using local refs" "warning"
+  assert_contains "$(cat "$STUB_LOG")" "hc run --bg --on mac" "still ran"
+}
+
 test_dispatch_worktree_exists() {
-  mk_dispatch
-  printf 'test -e|0|\n' > "$STUB_DIR/hc.rules"
+  mk_dispatch "worktree list|0|worktree $WT\n"
   rc=0; err="$(herd_dispatch mac implementer prtf fix-x "Fix" 2>&1)" || rc=$?
   assert_eq 5 "$rc" "exit 5"
   assert_contains "$err" "already exists" "message"
   assert_not_contains "$(cat "$STUB_LOG")" "hc run" "no run"
+}
+
+test_dispatch_worktree_exists_windows_paths() {
+  mk_dispatch 'rev-parse --show-toplevel|0|C:/u/code/prtf\r\nworktree list|0|worktree C:\\u\\code\\prtf-wt\\fix-x\r\n'
+  rc=0; herd_dispatch mac implementer prtf fix-x "Fix" >/dev/null 2>&1 || rc=$?
+  assert_eq 5 "$rc" "normalised match"
+}
+
+test_dispatch_plain_directory_exists() {
+  mk_dispatch 'rev-parse --git-dir|0|\n'
+  rc=0; herd_dispatch mac implementer prtf fix-x "Fix" >/dev/null 2>&1 || rc=$?
+  assert_eq 5 "$rc" "exit 5"
+  assert_not_contains "$(cat "$STUB_LOG")" "hc run" "no run"
+}
+
+test_dispatch_run_failure_cleans_up() {
+  mk_dispatch 'run --bg|1|\n'
+  rc=0; herd_dispatch mac implementer prtf fix-x "Fix" >/dev/null 2>&1 || rc=$?
+  assert_eq 1 "$rc" "failure returned"
+  log="$(cat "$STUB_LOG")"
+  assert_contains "$log" "git -C $TOP worktree remove --force $WT" "worktree removed"
+  assert_contains "$log" "git -C $TOP branch -D fix-x" "created branch deleted"
+}
+
+test_dispatch_run_failure_keeps_existing_branch() {
+  mk_dispatch 'run --bg|1|\nrev-parse --verify --quiet refs/heads/|0|\n'
+  rc=0; herd_dispatch mac implementer prtf fix-x "Fix" >/dev/null 2>&1 || rc=$?
+  assert_eq 1 "$rc" "failure returned"
+  log="$(cat "$STUB_LOG")"
+  assert_contains "$log" "worktree remove --force $WT" "worktree removed"
+  assert_not_contains "$log" "branch -D" "pre-existing branch kept"
 }
 
 test_dispatch_local() {
@@ -63,7 +125,8 @@ test_dispatch_local() {
   log="$(cat "$STUB_LOG")"
   assert_not_contains "$log" "--on" "no --on"
   assert_not_contains "$log" "hc exec" "no exec"
-  assert_contains "$log" "hc run --bg --cwd $HOME/code/prtf-wt/fix-x --name fix-x reviewer Review it" "local run"
+  assert_contains "$log" "git -C $HOME/code/prtf rev-parse --show-toplevel" "local resolve"
+  assert_contains "$log" "hc run --bg --cwd $WT --name fix-x reviewer Review it" "local run"
 }
 
 test_dispatch_bad_input() {
@@ -76,10 +139,9 @@ test_dispatch_bad_input() {
   assert_eq "" "$(cat "$STUB_LOG")" "nothing run"
 }
 
-mk_fanout() { # tasks file in a fake repo
-  mk_dispatch
+mk_fanout() { # $1 = extra rules; tasks file in a fake repo
+  mk_dispatch "$1"
   TASKS="$(mktemp -d)/tasks.md"
-  echo "/some/where/prtf" > "$STUB_DIR/git.out"
 }
 
 test_fanout_round_robin() {
@@ -88,8 +150,8 @@ test_fanout_round_robin() {
   out="$(herd_fanout "$TASKS" local mac)"
   runs="$(grep '^hc run' "$STUB_LOG")"
   assert_eq "3" "$(printf '%s\n' "$runs" | wc -l | tr -d ' ')" "3 runs"
-  assert_eq "hc run --bg --cwd $HOME/code/prtf-wt/a-one --name a-one implementer do one" "$(printf '%s\n' "$runs" | sed -n 1p)" "task1 local"
-  assert_contains "$(printf '%s\n' "$runs" | sed -n 2p)" "--on mac --cwd ~/code/prtf-wt/b-two --name b-two implementer do two" "task2 mac"
+  assert_eq "hc run --bg --cwd /home/u/code/prtf-wt/a-one --name a-one implementer do one" "$(printf '%s\n' "$runs" | sed -n 1p)" "task1 local"
+  assert_contains "$(printf '%s\n' "$runs" | sed -n 2p)" "--on mac --cwd /home/u/code/prtf-wt/b-two --name b-two implementer do two" "task2 mac"
   assert_contains "$(printf '%s\n' "$runs" | sed -n 3p)" "--name c-three" "task3"
   assert_not_contains "$(printf '%s\n' "$runs" | sed -n 3p)" "--on" "task3 local"
   assert_contains "$out" "a-one -> local" "summary1"
@@ -109,9 +171,8 @@ test_fanout_skips_bad_lines() {
 }
 
 test_fanout_failover() {
-  mk_fanout
+  mk_fanout 'exec --on mac|255|\n'
   printf -- '- t-one: first\n- t-two: second\n' > "$TASKS"
-  printf 'exec --on mac|255|\ntest -e|1|\nrev-parse --verify|1|\n' > "$STUB_DIR/hc.rules"
   out="$(herd_fanout "$TASKS" mac local 2>/dev/null)"
   assert_contains "$out" "t-one -> local" "t-one failed over"
   assert_contains "$out" "t-two -> local" "t-two"
