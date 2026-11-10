@@ -1,0 +1,2 @@
+# herdr-core settings. Templates live in templates/.
+wait_timeout = 180

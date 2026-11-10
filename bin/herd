@@ -89,6 +89,7 @@ herd_config_apply() {
     fi
   fi
   herd__install_tree "$repo/core" "$(herd_core_home)" "" || return 1
+  herd__install_tree "$repo/skills" "$HOME/.claude/skills" "" || return 1
 }
 
 # Extract keys.json sections. $1 = mode, $2 = file.
