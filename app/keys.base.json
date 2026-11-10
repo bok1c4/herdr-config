@@ -28,7 +28,7 @@
     "alt-shift-l": "pane.swap:right",
     "ctrl-shift-\\": "pane.split:right",
     "ctrl-shift-o": "pane.split:right",
-    "ctrl-shift-minus": "pane.split:down",
+    "ctrl-shift--": "pane.split:down",
     "ctrl-shift-e": "pane.split:down",
     "ctrl-shift-z": "pane.zoom",
     "ctrl-shift-x": "pane.close",

@@ -28,3 +28,51 @@ mk_sandbox() {
   : > "$STUB_LOG"
   export PATH="$ROOT/tests/stubs:$PATH"
 }
+
+# Cheap JSON sanity check (no jq/python): $1 = file path or JSON text.
+# Catches empty input, non-object root, unbalanced {}/[] outside strings,
+# `,,`, and a comma directly before } or ]. On Windows with powershell.exe
+# also parses with ConvertFrom-Json.
+assert_json_sane() { # file-or-string msg
+  local text msg="$2" r
+  if [ -f "$1" ]; then text="$(cat "$1")"; else text="$1"; fi
+  r="$(printf '%s\n' "$text" | tr -d '\r' | awk '
+    { all = all $0 "\n" }
+    END {
+      n = length(all); out = ""; ins = 0
+      for (i = 1; i <= n; i++) {
+        c = substr(all, i, 1)
+        if (ins) { if (c == "\\") i++; else if (c == "\"") { ins = 0; out = out "S" } continue }
+        if (c == "\"") { ins = 1; continue }
+        if (c ~ /[ \t\n]/) continue
+        out = out c
+      }
+      if (ins) { print "unterminated string"; exit }
+      if (out == "") { print "empty"; exit }
+      if (substr(out, 1, 1) != "{" || substr(out, length(out), 1) != "}") { print "root is not an object"; exit }
+      if (out ~ /,,/) { print "double comma"; exit }
+      if (out ~ /,[}\]]/) { print "trailing comma"; exit }
+      if (out ~ /\{,|\[,/) { print "leading comma"; exit }
+      st = ""
+      for (i = 1; i <= length(out); i++) {
+        c = substr(out, i, 1)
+        if (c == "{" || c == "[") st = st c
+        else if (c == "}" || c == "]") {
+          t = substr(st, length(st), 1)
+          if ((c == "}" && t != "{") || (c == "]" && t != "[")) { print "unbalanced"; exit }
+          st = substr(st, 1, length(st) - 1)
+        }
+      }
+      if (st != "") print "unbalanced"
+    }')"
+  if [ -n "$r" ]; then echo "assert_json_sane failed: $msg ($r)"; return 1; fi
+  if command -v powershell.exe >/dev/null 2>&1; then
+    local f; f="$(mktemp)"; printf '%s\n' "$text" > "$f"
+    if ! powershell.exe -NoProfile -NonInteractive -Command \
+      "try { Get-Content -Raw -LiteralPath '$(cygpath -w "$f" 2>/dev/null || echo "$f")' | ConvertFrom-Json | Out-Null } catch { exit 1 }" >/dev/null 2>&1; then
+      rm -f "$f"; echo "assert_json_sane failed: $msg (ConvertFrom-Json rejected it)"; return 1
+    fi
+    rm -f "$f"
+  fi
+  return 0
+}

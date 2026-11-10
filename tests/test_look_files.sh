@@ -14,7 +14,7 @@ alt-shift-k|pane.swap:up
 alt-shift-l|pane.swap:right
 ctrl-shift-\\|pane.split:right
 ctrl-shift-o|pane.split:right
-ctrl-shift-minus|pane.split:down
+ctrl-shift--|pane.split:down
 ctrl-shift-e|pane.split:down
 ctrl-shift-z|pane.zoom
 ctrl-shift-x|pane.close
@@ -121,4 +121,51 @@ test_settings() {
   assert_contains "$s" '"enabled": true' sounds
   assert_contains "$s" '"font_size": 14' font_size
   assert_contains "$s" '"font_ligatures": false' ligatures
+}
+
+test_assert_json_sane_rejects_bad() {
+  assert_json_sane '{"a": 1}' ok
+  assert_json_sane '{"a": "x,}", "b": ["]"]}' commas-in-strings-ok
+  if assert_json_sane '{"a": 1,}' trailing >/dev/null; then echo 'accepted bad json'; return 1; fi
+  if assert_json_sane '{"a": [1,
+  ]}' trailing-array >/dev/null; then echo "accepted bad json"; return 1; fi
+  if assert_json_sane '{"a": {"b": 1}' unbalanced >/dev/null; then echo 'accepted bad json'; return 1; fi
+  if assert_json_sane '{"a": 1,, "b": 2}' dbl >/dev/null; then echo 'accepted bad json'; return 1; fi
+  if assert_json_sane '' empty >/dev/null; then echo 'accepted bad json'; return 1; fi
+  if assert_json_sane '[1]' notobject >/dev/null; then echo 'accepted bad json'; return 1; fi
+}
+
+test_json_valid() {
+  load_herd
+  local os
+  for os in windows macos linux; do
+    assert_json_sane "$(herd_build_keys "$os")" "keys $os"
+  done
+  assert_json_sane "$ROOT/app/themes/gruvbox-bok1c4.json" theme
+  assert_json_sane "$ROOT/app/settings.json" settings
+}
+
+test_terminal_overlays_complete() {
+  load_herd
+  local os out term
+  for os in windows linux; do
+    out="$(herd_build_keys "$os")"
+    assert_contains "$out" '"ctrl-backspace": "send:\u0017"' "$os ctrl-backspace"
+    assert_contains "$out" '"ctrl-left": "send:\u001bb"' "$os ctrl-left"
+    assert_contains "$out" '"ctrl-right": "send:\u001bf"' "$os ctrl-right"
+    assert_contains "$out" '"ctrl-insert": "terminal.copy"' "$os ctrl-insert"
+    assert_contains "$out" '"shift-insert": "terminal.paste"' "$os shift-insert"
+    assert_not_contains "$out" '"cmd-' "$os has cmd- keys"
+  done
+  out="$(herd_build_keys macos)"
+  assert_contains "$out" '"alt-left": "send:\u001bb"' "mac alt-left"
+  assert_contains "$out" '"alt-right": "send:\u001bf"' "mac alt-right"
+  assert_contains "$out" '"alt-backspace": "send:\u0017"' "mac alt-backspace"
+  assert_contains "$out" '"ctrl-v": "terminal.paste_image"' "mac image paste"
+  # alt-left/right only inside the terminal section
+  term="$(printf '%s\n' "$out" | sed -n '/^  "terminal": {/,/^  }/p')"
+  assert_contains "$term" '"alt-left"' "alt-left in terminal"
+  assert_contains "$term" '"alt-right"' "alt-right in terminal"
+  assert_not_contains "$(printf '%s\n' "$out" | sed -n '/^  "global": {/,/^  },\{0,1\}$/p')" '"alt-left"' "alt-left in global"
+  assert_not_contains "$(printf '%s\n' "$out" | sed -n '/^  "global": {/,/^  },\{0,1\}$/p')" '"alt-right"' "alt-right in global"
 }
