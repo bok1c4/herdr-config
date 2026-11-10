@@ -291,8 +291,95 @@ herd_status() {
   return 0
 }
 
+
+# Run a command on machine $1 (`local` = plain local command), rest = argv.
+herd__on() {
+  local m="$1"; shift
+  if [ "$m" = local ]; then "$@"; else hc exec --on "$m" "$@"; fi
+}
+
+herd__valid_branch() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]]; }
+
+# herd_dispatch <machine> <role> <repo> <branch> <task>
+# Remote paths are passed literally as ~/code/... (quoted, so only the remote
+# shell expands ~; POSIX shells and PowerShell both do). Local uses $HOME.
+# Exit: 2 usage, 3 offline, 4 repo missing, 5 worktree exists.
+herd_dispatch() {
+  local m="$1" role="$2" repo="$3" branch="$4" task="$5" base out
+  if [ $# -ne 5 ] || [ -z "$m" ] || [ -z "$task" ] || ! herd__valid_branch "$branch" \
+     || ! [[ "$repo" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; then
+    echo "herd: usage: dispatch <machine> <role> <repo> <branch> <task> (branch [a-z0-9-]{1,32})" >&2; return 2
+  fi
+  case "$role" in planner|implementer|reviewer|tester) ;;
+    *) echo "herd: unknown role '$role' (planner|implementer|reviewer|tester)" >&2; return 2 ;;
+  esac
+  if [ "$m" = local ]; then base="$HOME/code"; else base='~/code'; fi
+  local rp="$base/$repo" wt="$base/$repo-wt/$branch"
+
+  if [ "$m" != local ] && ! hc exec --on "$m" true >/dev/null 2>&1; then
+    echo "herd: $m is offline" >&2; return 3
+  fi
+  if ! herd__on "$m" git -C "$rp" fetch --quiet >/dev/null 2>&1; then
+    echo "herd: ~/code/$repo not found on $m" >&2; return 4
+  fi
+  local exists=1
+  if [ "$m" = local ]; then [ -e "$wt" ] || exists=0
+  else hc exec --on "$m" test -e "$wt" >/dev/null 2>&1 || exists=0; fi
+  if [ "$exists" -eq 1 ]; then
+    echo "herd: ~/code/$repo-wt/$branch already exists on $m" >&2; return 5
+  fi
+  if herd__on "$m" git -C "$rp" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null 2>&1; then
+    herd__on "$m" git -C "$rp" worktree add "$wt" "$branch" >/dev/null || { echo "herd: worktree add failed on $m" >&2; return 1; }
+  else
+    herd__on "$m" git -C "$rp" worktree add -b "$branch" "$wt" origin/HEAD >/dev/null || { echo "herd: worktree add failed on $m" >&2; return 1; }
+  fi
+  if [ "$m" = local ]; then
+    hc run --bg --cwd "$wt" --name "$branch" "$role" "$task"
+  else
+    hc run --bg --on "$m" --cwd "$wt" --name "$branch" "$role" "$task"
+  fi
+}
+
+# herd_fanout <tasks.md> [machines...]
+herd_fanout() {
+  local file="$1" dir top repo line branch task i=0 n k m rc
+  shift
+  [ -f "$file" ] || { echo "herd: fanout: $file not found" >&2; return 2; }
+  dir="$(cd "$(dirname "$file")" && pwd)"
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)"
+  [ -n "$top" ] || { echo "herd: fanout: $file is not inside a git repo" >&2; return 2; }
+  repo="$(basename "$top")"
+  local machines=()
+  if [ $# -gt 0 ]; then machines=("$@")
+  else
+    machines=(local)
+    while read -r m; do [ -n "$m" ] && machines[${#machines[@]}]="$m"; done < <(herd__hc_machine_names)
+  fi
+  n=${#machines[@]}
+  local summary="" failed=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in "- "*) ;; *) continue ;; esac
+    if [[ "$line" =~ ^-[[:space:]]+([a-z0-9][a-z0-9-]{0,31}):[[:space:]]*(.+)$ ]]; then
+      branch="${BASH_REMATCH[1]}"; task="${BASH_REMATCH[2]}"
+    else
+      echo "herd: skipping malformed task line: $line" >&2; continue
+    fi
+    local done_on=""
+    for ((k = 0; k < n; k++)); do
+      m="${machines[$(( (i + k) % n ))]}"
+      if herd_dispatch "$m" implementer "$repo" "$branch" "$task"; then done_on="$m"; break; fi
+    done
+    if [ -n "$done_on" ]; then summary="$summary$branch -> $done_on"$'\n'
+    else summary="$summary$branch not dispatched"$'\n'; failed=1; fi
+    i=$((i + 1))
+  done < "$file"
+  printf '%s' "$summary"
+  return $failed
+}
+
 herd_usage() {
-  echo "usage: herd config apply [--headless] | config capture | sync | status | register <name> <user> <os> [pubkey]" >&2
+  echo "usage: herd config apply [--headless] | config capture | sync | status | register <name> <user> <os> [pubkey] | dispatch <machine> <role> <repo> <branch> <task> | fanout <tasks.md> [machines...]" >&2
 }
 
 herd_main() {
@@ -302,6 +389,8 @@ herd_main() {
     "sync "*) herd_sync ;;
     "status "*) herd_status ;;
     "register "*) shift; herd_self_register "$1" "$2" "$3" "${4:-$HOME/.ssh/id_ed25519.pub}" ;;
+    "dispatch "*) shift; herd_dispatch "$@" ;;
+    "fanout "*) shift; herd_fanout "$@" ;;
     *) herd_usage; return 2 ;;
   esac
 }
