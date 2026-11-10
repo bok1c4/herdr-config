@@ -4,9 +4,19 @@ Syncs Herdr (terminal/agent app) configuration across Windows, macOS and Linux m
 
 ## New device
 
-1. Install Tailscale and join the tailnet.
+1. Install Tailscale and join the tailnet (do this first: the SSH rules and `ssh <machine>` need it).
 2. Run `gh auth login`.
 3. Clone this repo to `~/code/herdr-config`.
-4. Run the installer for your OS.
-5. Sign in to Claude.
-6. Run `herd sync` on your other devices so they pick up the new machine.
+4. Run the installer for your OS (`install.sh` or `install.ps1`). It also switches Herdr to the `bok1c4` layout when the Herdr window is open; if not, it prints `herdr-app do layout.switch --name bok1c4`.
+5. Run the printed admin steps (SSH server), then re-run the installer.
+6. Sign in to Claude.
+7. Run `herd sync` on your other devices so they pick up the new machine.
+
+Details: `docs/new-device.md`. Boris's open items and manual checks: `docs/checklist.md`.
+
+## Notes
+
+- `herd sync` skips `git pull` (and says so) on a branch with no upstream.
+- A device registered before the `herd-self` change must re-run `herd register <name> <user> <os>` so the mods know its name.
+- On Windows, `herd` works from PowerShell/cmd via the `herd.cmd` shim; in Git Bash type `herd.cmd` (or run `bash bin/herd`).
+- Undo: Ctrl+Alt+Shift+Esc in Herdr resets layout and keys; replaced files are kept as `*.bak-<timestamp>`.

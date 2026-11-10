@@ -4,7 +4,7 @@ One installer per OS. It is idempotent: re-run it any time. Use `--dry-run` (`-D
 
 ## Common prerequisites (all OSes)
 
-1. Install Tailscale (https://tailscale.com/download) and sign in to the same tailnet.
+1. Install Tailscale (https://tailscale.com/download) and sign in to the same tailnet. Do this before the SSH server steps: the firewall rule is limited to the Tailscale interface, and `ssh <machine>` resolves the name through it.
 2. Install git and the GitHub CLI (https://cli.github.com), then `gh auth login` (also gives agents push access).
 3. Clone: `gh repo clone <owner>/herdr-config ~/code/herdr-config`.
 4. Pick the machine name: set `HERD_NAME=<name>` or accept the prompt (default: short lowercase hostname).
@@ -51,3 +51,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
 ```
 
 Installs only herdr-core (`hc`), Claude Code, templates and registration; no desktop app or look files. Alternative: from another machine run `hc machine add <host> --name <name> --install`.
+
+## Layout and keys
+
+After `herd sync` the installers run `herdr-app do layout.switch --name bok1c4` if the Herdr window is running (the shown layout lives in Herdr's shared state, not `settings.json`). If the window is closed they print that command; run it once the window is open.
+
+## Order that works on Windows
+
+1. Tailscale installed and signed in.
+2. `install.ps1` (no admin). It warns, but continues, if Tailscale is missing.
+3. Printed admin steps in an elevated PowerShell (OpenSSH Server, firewall rule, `administrators_authorized_keys`, default shell).
+4. Re-run `install.ps1`, then check `ssh <name> hc --version`.
+
+## Devices registered earlier
+
+Mods read this machine's name from `herd-self`. A device registered before that existed must re-run `herd register <name> <user> <os>` (then `herd config apply`) once.
+
+## Branch without an upstream
+
+`herd sync` prints `herd: no upstream for <branch>; skipping pull` and carries on. A real pull failure on a branch with an upstream still stops the sync.
