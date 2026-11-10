@@ -18,5 +18,5 @@ Details: `docs/new-device.md`. Boris's open items and manual checks: `docs/check
 
 - `herd sync` skips `git pull` (and says so) on a branch with no upstream.
 - A device registered before the `herd-self` change must re-run `herd register <name> <user> <os>` so the mods know its name.
-- On Windows, `herd` works from PowerShell/cmd via the `herd.cmd` shim; in Git Bash type `herd.cmd` (or run `bash bin/herd`).
+- On Windows, `herd` works from PowerShell, cmd and Git Bash (installer writes `herd.cmd` and an sh shim `herd` into WindowsApps).
 - Undo: Ctrl+Alt+Shift+Esc in Herdr resets layout and keys; replaced files are kept as `*.bak-<timestamp>`.

@@ -1,7 +1,7 @@
 # Hand-over checklist
 
 ## desk-win (this machine): done
-- `install.ps1` ran for real: `herdr-core` HKCU Run value, `herd.cmd` shim, marker block in `~/.ssh/config`, app/core/skills files installed, layout `bok1c4` shown.
+- `install.ps1` ran for real: `herdr-core` HKCU Run value, `herd.cmd` and `herd` (sh) shims, marker block in `~/.ssh/config`, app/core/skills files installed, layout `bok1c4` shown.
 - `herd register desk-win ...` reports `unchanged`; `hc templates` lists four roles.
 
 ## desk-win: Boris still has to

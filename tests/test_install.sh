@@ -108,3 +108,16 @@ test_layout_step_skipped_headless() {
   HEADLESS=1; step_layout
   assert_not_contains "$(cat "$STUB_LOG")" "herdr-app" "no app call"
 }
+
+test_install_ps1_writes_sh_shim_and_parses() {
+  command -v powershell.exe >/dev/null 2>&1 || { echo "skip: no powershell.exe"; return 0; }
+  local ps1 body out
+  body="$(cat "$ROOT/install.ps1")"
+  assert_contains "$body" "'#!/bin/sh'" "shebang"
+  assert_contains "$body" 'exec `"$shHerd`" `"`$@`"' "exec line"
+  assert_contains "$body" 'UTF8Encoding($false)' "no BOM"
+  assert_contains "$body" "-join \"\`n\"" "LF joins"
+  assert_contains "$body" "Join-Path \$dir 'herd'" "extensionless name"
+  ps1="$(cygpath -w "$ROOT/install.ps1")"
+  out="$(powershell.exe -NoProfile -Command "\$e=\$null;[void][Management.Automation.Language.Parser]::ParseFile('$ps1',[ref]\$null,[ref]\$e); if(\$e){\$e|%{\$_.Message}; exit 1}" 2>&1 | tr -d '\r')" || { echo "parse errors: $out"; return 1; }
+}

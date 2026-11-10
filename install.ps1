@@ -169,6 +169,12 @@ if (Step 'path-herd') {
     New-Item -ItemType Directory -Force $dir | Out-Null
     [IO.File]::WriteAllText($shim, $content, (New-Object Text.ASCIIEncoding))
     Say "wrote $shim"
+    # Extensionless sh shim for Git Bash (which does not resolve .cmd). LF, no BOM.
+    $shHerd = $herd.Replace('\', '/')
+    $shContent = (@('#!/bin/sh', "exec `"$shHerd`" `"`$@`"") -join "`n") + "`n"
+    $shPath = Join-Path $dir 'herd'
+    [IO.File]::WriteAllText($shPath, $shContent, (New-Object Text.UTF8Encoding($false)))
+    Say "wrote $shPath"
 }
 
 if (Step 'autostart') {
