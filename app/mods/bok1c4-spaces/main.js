@@ -10,8 +10,8 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, terminals, run, openOverlay, exec, readTextFile, appHome, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
-import { PALETTE, mark, erroredIds, topStatus, machineColors, machineOs, platformOs, selfName } from "./status.js";
+import { spaces, machines, panes, agents, terminals, run, openOverlay, exec, readTextFile, appHome, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { PALETTE, mark, statusBy, machineColors, machineOs, platformOs, selfName } from "./status.js";
 
 const FONT = "JetBrains Mono";
 const ICONS = "mods/bok1c4-spaces";
@@ -385,7 +385,7 @@ export default class Spaces extends View {
   }
 
   status(w) {
-    return this.errored?.has(w.id) ? topStatus([w.status, "error"]) : w.status;
+    return this.bySpace?.get(w.id) ?? w.status;
   }
 
   row({ w, i, g, tree }, t) {
@@ -459,9 +459,9 @@ export default class Spaces extends View {
   render() {
     const t = theme();
     const collapsed = narrow();
-    // A space's status: Herdr's (blocked > done > working > idle), raised to
-    // error when one of its terminals reports an error and nothing outranks it.
-    this.errored = erroredIds(terminals(), "herdr.space");
+    // A space's status: its agents' most urgent (blocked > error > done >
+    // working > idle), the error from the core (Herdr calls it blocked).
+    this.bySpace = statusBy(agents(), terminals(), "space");
     // Other shipped mods (tabs, pickers) read each space's avatar color from here.
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();

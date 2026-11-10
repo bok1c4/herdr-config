@@ -8,8 +8,8 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, terminals, run, openOverlay, theme, window, shared, layout, settings, exec, readTextFile, appHome } from "herdr";
-import { PALETTE, mark, erroredIds, topStatus, programLabel, selfName, hhmm, untilNextMinute } from "./status.js";
+import { spaces, panes, agents, terminals, run, openOverlay, theme, window, shared, layout, settings, exec, readTextFile, appHome } from "herdr";
+import { PALETTE, mark, statusBy, programLabel, selfName, hhmm, untilNextMinute } from "./status.js";
 
 const FONT = "JetBrains Mono";
 
@@ -78,14 +78,15 @@ export default class Tabs extends View {
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
     const ps = panes();
-    const errors = erroredIds(terminals(), "herdr.tab");
+    // From its agents (error from the core): Herdr calls an error blocked.
+    const byTab = statusBy(agents(), terminals(), "tab");
     const stop = (_e, cx) => cx.stop_propagation();
     const seg = () => h_flex().h_full().px(8).flex_none().items_center();
     const button = (id, label, action, danger) => div().id(id).h_full().px(8).flex_none().flex().items_center().justify_center().text_color(t.muted)
       .hover(s => s.bg(danger ? PALETTE.red : PALETTE.bg1).text_color(danger ? PALETTE.bg0_h : t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
     const item = (c, i) => {
-      const status = errors.has(c.id) ? topStatus([c.status, "error"]) : c.status;
+      const status = byTab.get(c.id) ?? c.status;
       return seg().id(`tab-${c.id}`).gap(0).cursor_pointer()
         .when(c.active, el => el.bg(PALETTE.bg1))
         .when(!c.active, el => el.hover(s => s.bg(PALETTE.bg0)))

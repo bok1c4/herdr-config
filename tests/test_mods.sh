@@ -292,3 +292,14 @@ test_clock_helpers() {
   assert_contains "$s" 'export function hhmm(' "hhmm exported"
   assert_contains "$s" 'export function untilNextMinute(' "untilNextMinute exported"
 }
+
+# Herdr reports a core `error` terminal as `blocked` in agents(), a tab's and a
+# space's status: tabs and spaces take their status from their agents, error
+# from terminals() (statusBy), so an erroring agent shows ✗, not ▲.
+test_status_by_agents() {
+  local s; s="$(cat "$ROOT/app/mods/_shared/status.js")"
+  assert_contains "$s" 'export function statusBy(' "status.js exports statusBy"
+  assert_contains "$(cat "$ROOT/app/mods/bok1c4-tabs/main.js")" 'statusBy(agents(), terminals(), "tab")' "tabs use statusBy"
+  assert_contains "$(cat "$ROOT/app/mods/bok1c4-spaces/main.js")" 'statusBy(agents(), terminals(), "space")' "spaces use statusBy"
+  assert_not_contains "$(cat "$ROOT/app/mods/bok1c4-tabs/main.js")" 'topStatus([c.status, "error"])' "no blocked-beats-error raise"
+}

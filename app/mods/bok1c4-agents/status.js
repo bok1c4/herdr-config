@@ -118,16 +118,17 @@ export function mark(status, w = 14) {
     .child(statusGlyph(status, 0));
 }
 
-// Ids (of `label`: "herdr.space" or "herdr.tab") whose terminals report an
-// error; agents() and spaces() have no error, the core's terminals() do.
-// Remote terminals (`vps/t7`) label with ids local to that machine.
-export function erroredIds(terms, label) {
-  const out = new Set();
-  for (const k of terms ?? []) {
-    const id = k.labels?.[label];
-    if (k.status !== "error" || !id) continue;
-    const at = String(k.address ?? "");
-    out.add(at.includes("/") ? `${at.split("/")[0]}/${id}` : id);
+// Each tab's (key "tab") or space's (key "space") most urgent agent status,
+// as a Map id -> status. Herdr reports a terminal the core calls `error` as
+// `blocked` (in agents(), a tab's and a space's status), so the error comes
+// from the core's terminals(): an erroring agent shows ✗, not ▲.
+// `list`: agents(); `terms`: terminals().
+export function statusBy(list, terms, key) {
+  const errors = new Set((terms ?? []).filter((k) => k.status === "error").map((k) => k.address));
+  const out = new Map();
+  for (const a of list ?? []) {
+    const s = errors.has(a.address) ? "error" : a.status;
+    out.set(a[key], topStatus([out.get(a[key]) ?? null, s]));
   }
   return out;
 }
