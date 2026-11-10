@@ -97,7 +97,8 @@ test_sync_adds_reachable_missing() {
   local log; log="$(cat "$STUB_LOG")"
   assert_contains "$log" "git -C $HERD_REPO pull --ff-only" "pull"
   assert_contains "$log" "hc machine add desk-linux --name desk-linux --install" "added"
-  assert_contains "$log" "ssh -o BatchMode=yes -o ConnectTimeout=5 desk-linux true" "reach check"
+  assert_contains "$log" "ssh -o BatchMode=yes -o ConnectTimeout=5 desk-linux exit 0" "reach check (exit 0 works in sh, cmd and PowerShell)"
+  assert_not_contains "$log" "desk-linux true" "no sh-only true probe"
   assert_not_contains "$log" "hc machine add mac" "no add mac"
   assert_not_contains "$log" "hc machine add desk-win" "no add self"
   assert_contains "$out" "mac present" "mac"
@@ -189,7 +190,7 @@ test_sync_self_from_file() {
   local out; out="$(herd_sync)"
   assert_contains "$out" "desk-win self" "self recognised"
   assert_not_contains "$(cat "$STUB_LOG")" "hc machine add desk-win" "no add self"
-  assert_not_contains "$(cat "$STUB_LOG")" "desk-win true" "no ssh to self"
+  assert_not_contains "$(cat "$STUB_LOG")" "desk-win exit 0" "no ssh to self"
 }
 
 test_sync_no_upstream_skips_pull() {
@@ -201,4 +202,13 @@ test_sync_no_upstream_skips_pull() {
   assert_contains "$out" "skipping pull" "message2"
   assert_not_contains "$(cat "$STUB_LOG")" "pull --ff-only" "no pull"
   assert_contains "$(cat "$STUB_LOG")" "hc machine add desk-linux" "sync continued"
+}
+
+test_ssh_block_accepts_new_host_keys() {
+  mk_sync_repo; load_herd
+  local f="$HOME/ssh_config" block
+  herd_install_ssh_block "$f"
+  block="$(cat "$f")"
+  assert_eq "3" "$(grep -c '^  StrictHostKeyChecking accept-new$' "$f")" "one accept-new per host"
+  assert_contains "$block" "$(printf 'Host mac\n  HostName mac\n  User boris\n  IdentityFile ~/.ssh/id_ed25519\n  StrictHostKeyChecking accept-new')" "inside the mac block"
 }
