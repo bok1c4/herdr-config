@@ -1,2 +1,5 @@
 .superpowers/
 *.bak-*
+app/mods/*/gpui-kit.d.ts
+app/mods/*/jsconfig.json
+app/mods/*/self.json

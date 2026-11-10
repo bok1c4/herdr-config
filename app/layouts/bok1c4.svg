@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" shape-rendering="crispEdges" font-family="JetBrains Mono, Consolas, monospace" font-size="9">
+  <!-- bok1c4 layout preview: a simplified docs/mockup.html (Gruvbox, square, tmux-like). -->
+  <rect width="480" height="300" fill="#1d2021"/>
+  <rect x="0.5" y="0.5" width="479" height="299" fill="none" stroke="#504945"/>
+  <!-- sidebar -->
+  <line x1="120.5" y1="0" x2="120.5" y2="300" stroke="#504945"/>
+  <g transform="translate(8 6)">
+    <rect x="4" y="0" width="6" height="2" fill="#928374"/><rect x="2" y="2" width="10" height="11" fill="#928374"/>
+    <rect x="4" y="7" width="6" height="6" fill="#fbf1c7"/><rect x="6" y="5" width="2" height="2" fill="#fe8019"/>
+    <rect x="2" y="13" width="3" height="2" fill="#fabd2f"/><rect x="9" y="13" width="3" height="2" fill="#fabd2f"/>
+  </g>
+  <text x="26" y="17" fill="#fabd2f" font-size="10">herdr</text>
+  <text x="8" y="40" fill="#a89984">┤ machines ├</text>
+  <text x="8" y="54" fill="#fabd2f">⊞ desk-win</text><text x="66" y="54" fill="#a89984">· here</text>
+  <rect x="1" y="58" width="119" height="12" fill="#3c3836"/>
+  <text x="20" y="67" fill="#ebdbb2">prtf</text><text x="104" y="67" fill="#8ec07c">⠋</text>
+  <text x="20" y="80" fill="#a89984">cross-shop</text><text x="104" y="80" fill="#b8bb26">✓</text>
+  <text x="8" y="94" fill="#d3869b">● mac</text>
+  <text x="20" y="107" fill="#a89984">api</text><text x="104" y="107" fill="#fb4934">▲</text>
+  <text x="8" y="121" fill="#fe8019" opacity="0.45">● desk-linux offline</text>
+  <line x1="0" y1="132.5" x2="120" y2="132.5" stroke="#504945"/>
+  <text x="8" y="146" fill="#a89984">┤ agents ├</text>
+  <text x="8" y="160" fill="#fb4934">▲</text><text x="20" y="160" fill="#ebdbb2">claude</text><text x="62" y="160" fill="#a89984">mac/api</text>
+  <text x="8" y="173" fill="#fb4934">✗</text><text x="20" y="173" fill="#ebdbb2">build</text><text x="62" y="173" fill="#a89984">mac</text>
+  <text x="8" y="186" fill="#b8bb26">✓</text><text x="20" y="186" fill="#ebdbb2">tester</text><text x="62" y="186" fill="#a89984">desk-win</text>
+  <text x="8" y="199" fill="#8ec07c">⠋</text><text x="20" y="199" fill="#ebdbb2">implementer</text>
+  <text x="8" y="212" fill="#928374">○</text><text x="20" y="212" fill="#a89984">planner</text>
+  <line x1="0" y1="281.5" x2="120" y2="281.5" stroke="#504945"/>
+  <text x="8" y="294" fill="#a89984">⚙ settings  + machine</text>
+  <!-- tab bar -->
+  <line x1="121" y1="18.5" x2="480" y2="18.5" stroke="#504945"/>
+  <rect x="121" y="0" width="36" height="18" fill="#b8bb26"/><text x="126" y="12" fill="#1d2021">herdr</text>
+  <rect x="157" y="0" width="56" height="18" fill="#3c3836"/>
+  <text x="162" y="12" fill="#a89984">1:</text><text x="173" y="12" fill="#ebdbb2">prtf</text><text x="200" y="12" fill="#8ec07c">⠋</text>
+  <text x="220" y="12" fill="#a89984">2:cross-shop</text><text x="286" y="12" fill="#b8bb26">✓</text>
+  <text x="298" y="12" fill="#a89984">3:notes</text>
+  <text x="400" y="12" fill="#a89984">desk-win · 14:32</text>
+  <!-- panes -->
+  <rect x="129.5" y="26.5" width="160" height="246" fill="none" stroke="#504945"/>
+  <line x1="129" y1="36.5" x2="290" y2="36.5" stroke="#504945"/>
+  <rect x="136" y="31" width="76" height="10" fill="#1d2021"/>
+  <text x="138" y="40" fill="#a89984">┤ nvim · page.tsx ├</text>
+  <text x="136" y="56" fill="#928374">12</text><text x="150" y="56" fill="#fb4934">export default</text>
+  <text x="136" y="68" fill="#928374">13</text><text x="156" y="68" fill="#fb4934">return</text>
+  <text x="136" y="80" fill="#928374">14</text><text x="162" y="80" fill="#83a598">&lt;Pane&gt;</text>
+  <rect x="295.5" y="26.5" width="176" height="246" fill="none" stroke="#fabd2f"/>
+  <line x1="295" y1="36.5" x2="472" y2="36.5" stroke="#fabd2f"/>
+  <rect x="302" y="31" width="128" height="10" fill="#1d2021"/>
+  <text x="304" y="40" fill="#fabd2f">┤ <tspan fill="#8ec07c">⠋</tspan> claude · implementer ├</text>
+  <text x="302" y="56" fill="#8ec07c">● Reading Work.tsx</text>
+  <text x="302" y="68" fill="#8ec07c">● Editing Pane.tsx</text>
+  <text x="302" y="80" fill="#b8bb26">+ aria-labelledby</text>
+  <text x="302" y="92" fill="#fb4934">- aria-label</text>
+  <!-- status bar -->
+  <line x1="121" y1="281.5" x2="480" y2="281.5" stroke="#504945"/>
+  <rect x="121" y="282" width="52" height="18" fill="#fabd2f"/><text x="126" y="294" fill="#1d2021">DESK-WIN</text>
+  <rect x="173" y="282" width="40" height="18" fill="#3c3836"/><text x="178" y="294" fill="#ebdbb2">main</text>
+  <text x="220" y="294" fill="#a89984">~/prtf</text>
+  <text x="322" y="294" fill="#8ec07c">⠋</text><text x="330" y="294" fill="#ebdbb2">2</text>
+  <text x="340" y="294" fill="#fb4934">▲</text><text x="349" y="294" fill="#ebdbb2">1</text>
+  <text x="359" y="294" fill="#b8bb26">✓</text><text x="368" y="294" fill="#ebdbb2">1</text>
+  <rect x="396" y="282" width="40" height="18" fill="#3c3836"/><text x="402" y="294" fill="#a89984">utf-8</text>
+  <rect x="436" y="282" width="44" height="18" fill="#8ec07c"/><text x="444" y="294" fill="#1d2021">14:32</text>
+</svg>

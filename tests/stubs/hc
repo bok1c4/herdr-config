@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Test stub: logs "<name> <args>", prints $STUB_DIR/<name>.out, exits with $STUB_DIR/<name>.rc.
+# Optional per-call overrides, used instead of the generic file when present:
+# hc.<arg1>-<arg2>.{out,rc} (e.g. hc.machine-ls.out) then hc.<arg1>.{out,rc} (e.g. hc.exec.rc).
+# Finest control: $STUB_DIR/hc.rules, lines "<substring>|<rc>|<output>"; the first line whose
+# substring occurs in the full argument string wins (overrides the files above).
+echo "hc $*" >> "${STUB_LOG:-/dev/null}"
+out="$STUB_DIR/hc.out"; rc="$STUB_DIR/hc.rc"
+for k in "$1" "$1-$2"; do
+  [ -f "$STUB_DIR/hc.$k.out" ] && out="$STUB_DIR/hc.$k.out"
+  [ -f "$STUB_DIR/hc.$k.rc" ] && rc="$STUB_DIR/hc.$k.rc"
+done
+if [ -f "$STUB_DIR/hc.rules" ]; then
+  while IFS='|' read -r pat rrc rout; do
+    [ -n "$pat" ] || continue
+    case "$*" in *"$pat"*)
+      [ -n "$rout" ] && printf '%s\n' "$rout"
+      exit "${rrc:-0}" ;;
+    esac
+  done < "$STUB_DIR/hc.rules"
+fi
+[ -f "$out" ] && cat "$out"
+if [ -f "$rc" ]; then exit "$(cat "$rc")"; fi
+exit 0
