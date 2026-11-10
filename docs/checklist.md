@@ -6,7 +6,7 @@
 
 ## desk-win: Boris still has to
 1. Install Tailscale (https://tailscale.com/download) and sign in.
-2. In an ELEVATED PowerShell run the admin steps printed by `install.ps1` and the `administrators_authorized_keys` command printed by `herd sync` (OpenSSH Server, firewall rule for the Tailscale interface, key copy, default shell).
+2. In an ELEVATED PowerShell run the admin steps printed by `install.ps1` and the `administrators_authorized_keys` command printed by `herd sync` (OpenSSH Server, firewall rule for the Tailscale interface, `Disable-NetFirewallRule -Name OpenSSH-Server-In-TCP` (the capability's own allow-from-anywhere rule, which would otherwise make the Tailscale-only rule pointless), key copy, default shell, `PasswordAuthentication no` in `C:\ProgramData\ssh\sshd_config` (the printed one-liner is safe to re-run), then `Restart-Service sshd`).
 3. Re-run `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1` (set `$env:HERD_NAME='desk-win'`).
 4. `ssh desk-win hc --version` must print a version (not verified yet: needs Tailscale and OpenSSH Server).
 

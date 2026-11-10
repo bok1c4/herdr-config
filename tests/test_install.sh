@@ -283,3 +283,39 @@ test_install_sh_step_register_no_push_after_failed_commit() {
   assert_not_contains "$(cat "$STUB_LOG")" "push" "no push after failed commit"
   assert_contains "$out" "user.email" "message names the fix"
 }
+
+test_install_ps1_admin_steps_lock_down_sshd() {
+  command -v powershell.exe >/dev/null 2>&1 || { echo "skip: no powershell.exe"; return 0; }
+  local out
+  out="$(ps1_run_funcs "Admin-Steps Say" "Admin-Steps")"
+  assert_contains "$out" "  Disable-NetFirewallRule -Name OpenSSH-Server-In-TCP" "capability's allow-all rule disabled: $out"
+  assert_contains "$out" "PasswordAuthentication no" "password auth off"
+  assert_contains "$out" "C:\ProgramData\ssh\sshd_config" "edits the sshd_config"
+  assert_contains "$out" "  Restart-Service sshd" "restart"
+  # order: capability before disabling its rule; config edit before the restart (last)
+  case "$(printf '%s\n' "$out" | grep -E 'Add-WindowsCapability|Disable-NetFirewallRule|PasswordAuthentication no|Restart-Service sshd' | sed 's/^ *//; s/ .*//' | tr '\n' ' ')" in
+    "Add-WindowsCapability Disable-NetFirewallRule "*"Restart-Service ") ;;
+    *) echo "admin step order wrong: $out"; return 1 ;;
+  esac
+}
+
+test_install_ps1_printed_sshd_edit_is_idempotent() {
+  command -v powershell.exe >/dev/null 2>&1 || { echo "skip: no powershell.exe"; return 0; }
+  mk_sandbox
+  local out line cfg w bare wb
+  out="$(ps1_run_funcs "Admin-Steps Say" "Admin-Steps")"
+  line="$(printf '%s\n' "$out" | grep 'PasswordAuthentication no' | grep 'sshd_config' | head -n 1)"
+  [ -n "$line" ] || { echo "no sshd_config edit printed: $out"; return 1; }
+  cfg="$HOME/sshd_config"; w="$(cygpath -w "$cfg")"
+  printf '# sshd\n#PasswordAuthentication yes\nPubkeyAuthentication yes\nMatch Group administrators\n       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys\n' > "$cfg"
+  local real='C:\ProgramData\ssh\sshd_config'
+  line="${line//"$real"/"$w"}"
+  assert_not_contains "$line" "ProgramData" "never run against the real sshd_config"
+  ps1_run_funcs "" "$line" >/dev/null; ps1_run_funcs "" "$line" >/dev/null
+  assert_eq "$(printf '# sshd\nPasswordAuthentication no\nPubkeyAuthentication yes\nMatch Group administrators\n       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys')" "$(tr -d '\r' < "$cfg")" "commented default replaced in place, twice = once"
+  bare="$HOME/bare_config"; wb="$(cygpath -w "$bare")"
+  printf 'PubkeyAuthentication yes\nMatch Group administrators\n       AuthorizedKeysFile x\n' > "$bare"
+  line="${line//"$w"/"$wb"}"
+  ps1_run_funcs "" "$line" >/dev/null; ps1_run_funcs "" "$line" >/dev/null
+  assert_eq "$(printf 'PasswordAuthentication no\nPubkeyAuthentication yes\nMatch Group administrators\n       AuthorizedKeysFile x')" "$(tr -d '\r' < "$bare")" "missing setting added at the top (outside Match), once"
+}

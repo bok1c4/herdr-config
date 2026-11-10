@@ -229,14 +229,22 @@ if (Step 'autostart') {
     }
 }
 
-if (Step 'admin-steps') {
+# Printed only; this script never runs them.
+function Admin-Steps {
     Say 'ADMIN STEPS (run in an ELEVATED PowerShell; not run by this script):'
     Say '  Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0'
     Say '  Set-Service sshd -StartupType Automatic; Start-Service sshd'
     Say '  New-NetFirewallRule -Name sshd-tailscale -DisplayName "OpenSSH (Tailscale only)" -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -InterfaceAlias Tailscale'
+    Say '  (the OpenSSH capability adds its own allow-from-anywhere rule; disable it so only the Tailscale rule admits port 22:)'
+    Say '  Disable-NetFirewallRule -Name OpenSSH-Server-In-TCP'
     Say '  (authorized_keys copy into C:\ProgramData\ssh\administrators_authorized_keys with icacls Administrators:F and SYSTEM:F only: see the herd sync output above)'
     Say '  New-ItemProperty -Path HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -PropertyType String -Force'
+    Say '  (keys only: turn off password logins in sshd_config; safe to run again:)'
+    Say '  $c=''C:\ProgramData\ssh\sshd_config''; $l=@(Get-Content $c) -replace ''^\s*#?\s*PasswordAuthentication\s.*$'',''PasswordAuthentication no''; if ($l -notcontains ''PasswordAuthentication no'') { $l=@(''PasswordAuthentication no'') + $l }; Set-Content -Path $c -Value $l -Encoding ascii'
+    Say '  Restart-Service sshd'
 }
+
+if (Step 'admin-steps') { Admin-Steps }
 
 if (Step 'checklist') {
     Say 'Checklist:'

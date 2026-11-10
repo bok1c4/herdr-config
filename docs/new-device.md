@@ -35,7 +35,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
 ```
 
 - Needs Git for Windows (Git Bash runs `herd`). No admin for the installer itself; it adds a `herd.cmd` shim and an HKCU Run entry so herdr-core starts at login.
-- Admin steps (printed by the installer, run in an elevated PowerShell): install the OpenSSH Server capability, set `sshd` to Automatic and start it, add a firewall rule for TCP 22 limited to the Tailscale interface, copy `ssh\authorized_keys` to `C:\ProgramData\ssh\administrators_authorized_keys` (permissions Administrators and SYSTEM only; the exact command is printed by `herd sync`), and set the default SSH shell to PowerShell.
+- Admin steps (printed by the installer, run in an elevated PowerShell): install the OpenSSH Server capability, set `sshd` to Automatic and start it, add a firewall rule for TCP 22 limited to the Tailscale interface and disable the capability's own allow-from-anywhere rule (`Disable-NetFirewallRule -Name OpenSSH-Server-In-TCP`), copy `ssh\authorized_keys` to `C:\ProgramData\ssh\administrators_authorized_keys` (permissions Administrators and SYSTEM only; the exact command is printed by `herd sync`), set the default SSH shell to PowerShell, set `PasswordAuthentication no` in `C:ProgramDatasshsshd_config` and `Restart-Service sshd`.
 
 ## After the installer
 
@@ -60,7 +60,7 @@ After `herd sync` the installers run `herdr-app do layout.switch --name bok1c4` 
 
 1. Tailscale installed and signed in.
 2. `install.ps1` (no admin). It warns, but continues, if Tailscale is missing.
-3. Printed admin steps in an elevated PowerShell (OpenSSH Server, firewall rule, `administrators_authorized_keys`, default shell).
+3. Printed admin steps in an elevated PowerShell (OpenSSH Server, Tailscale firewall rule, disable `OpenSSH-Server-In-TCP`, `administrators_authorized_keys`, default shell, `PasswordAuthentication no`, restart sshd).
 4. Re-run `install.ps1`, then check `ssh <name> hc --version`.
 
 ## Devices registered earlier
