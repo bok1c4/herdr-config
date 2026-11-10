@@ -1,0 +1,14 @@
+{
+  "zoom": 1.2,
+  "sounds": {
+    "enabled": true
+  },
+  "font_ligatures": false,
+  "minimum_contrast": 1.0,
+  "theme": "gruvbox-bok1c4",
+  "font": "JetBrains Mono",
+  "ui_font": "JetBrains Mono",
+  "font_size": 14,
+  "terminal_padding": [6, 8],
+  "pane_scrollbars": true
+}
