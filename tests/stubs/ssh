@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Test stub: logs "<name> <args>", prints $STUB_DIR/<name>.out, exits with $STUB_DIR/<name>.rc.
+# Optional per-host override: $STUB_DIR/ssh.<arg>.rc / .out for any argument (e.g. ssh.desk-linux.rc).
 echo "ssh $*" >> "${STUB_LOG:-/dev/null}"
-[ -f "$STUB_DIR/ssh.out" ] && cat "$STUB_DIR/ssh.out"
-if [ -f "$STUB_DIR/ssh.rc" ]; then exit "$(cat "$STUB_DIR/ssh.rc")"; fi
+out="$STUB_DIR/ssh.out"; rc="$STUB_DIR/ssh.rc"
+for a in "$@"; do
+  [ -f "$STUB_DIR/ssh.$a.out" ] && out="$STUB_DIR/ssh.$a.out"
+  [ -f "$STUB_DIR/ssh.$a.rc" ] && rc="$STUB_DIR/ssh.$a.rc"
+done
+[ -f "$out" ] && cat "$out"
+if [ -f "$rc" ]; then exit "$(cat "$rc")"; fi
 exit 0

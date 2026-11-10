@@ -156,14 +156,150 @@ herd_config_capture() {
   fi
 }
 
+herd_machines() {
+  local f; f="$(herd_repo)/machines.txt"
+  [ -f "$f" ] || return 0
+  tr -d '\r' < "$f" | awk 'NF && $1 !~ /^#/ { print $1, $2, $3 }'
+}
+
+herd_self_name() {
+  if [ -n "$HERD_NAME" ]; then printf '%s\n' "$HERD_NAME"; return; fi
+  local h n rest
+  h="$(hostname 2>/dev/null | cut -d. -f1 | tr 'A-Z' 'a-z')"
+  [ -n "$h" ] || return 0
+  while read -r n rest; do
+    if [ "$n" = "$h" ]; then printf '%s\n' "$n"; return; fi
+  done < <(herd_machines)
+  return 0
+}
+
+HERD_MARK_BEGIN='# >>> herdr-config >>>'
+HERD_MARK_END='# <<< herdr-config <<<'
+
+herd_ssh_block() {
+  local n u o
+  echo "$HERD_MARK_BEGIN"
+  while read -r n u o; do
+    printf 'Host %s\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_ed25519\n' "$n" "$n" "$u"
+  done < <(herd_machines)
+  echo "$HERD_MARK_END"
+}
+
+# Replace the marker block in <file> (or append one). Idempotent.
+herd_install_ssh_block() {
+  local f="$1" rest block
+  mkdir -p "$(dirname "$f")" || return 1
+  block="$(herd_ssh_block)"
+  rest=""
+  if [ -f "$f" ]; then
+    rest="$(tr -d '\r' < "$f" | awk -v b="$HERD_MARK_BEGIN" -v e="$HERD_MARK_END" '
+      $0 == b { skip = 1; next }
+      skip && $0 == e { skip = 0; next }
+      !skip { print }')"
+  fi
+  if [ -n "$rest" ]; then printf '%s\n\n%s\n' "$rest" "$block" > "$f"
+  else printf '%s\n' "$block" > "$f"; fi
+}
+
+# Append lines of src missing from dest (creating dest 600, its dir 700).
+herd_merge_keys() {
+  local src="$1" dest="$2" line ddir
+  [ -f "$src" ] || return 0
+  ddir="$(dirname "$dest")"
+  if [ ! -d "$ddir" ]; then mkdir -p "$ddir" && chmod 700 "$ddir" 2>/dev/null; fi
+  if [ ! -f "$dest" ]; then : > "$dest" || return 1; chmod 600 "$dest" 2>/dev/null; fi
+  # make sure dest ends with a newline before appending
+  if [ -s "$dest" ] && [ -n "$(tail -c1 "$dest")" ]; then printf '\n' >> "$dest"; fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    [ -n "$line" ] || continue
+    grep -qxF -- "$line" "$dest" || printf '%s\n' "$line" >> "$dest"
+  done < "$src"
+}
+
+# Add machines line + pubkey to the repo if missing. Prints changed|unchanged.
+herd_self_register() {
+  local name="$1" user="$2" os="$3" pub="$4" repo mf ak before after
+  repo="$(herd_repo)"; mf="$repo/machines.txt"; ak="$repo/ssh/authorized_keys"
+  mkdir -p "$repo/ssh" || return 1
+  [ -f "$mf" ] || : > "$mf"
+  [ -f "$ak" ] || : > "$ak"
+  before="$(cat "$mf" "$ak" | cksum)"
+  if ! herd_machines | awk -v n="$name" '$1 == n { f = 1 } END { exit !f }'; then
+    if [ -s "$mf" ] && [ -n "$(tail -c1 "$mf")" ]; then printf '\n' >> "$mf"; fi
+    printf '%s %s %s\n' "$name" "$user" "$os" >> "$mf"
+  fi
+  [ -f "$pub" ] && herd_merge_keys "$pub" "$ak"
+  after="$(cat "$mf" "$ak" | cksum)"
+  if [ "$before" = "$after" ]; then echo unchanged; else echo changed; fi
+  return 0
+}
+
+# Names from `hc machine ls --json` (one per line).
+herd__hc_machine_names() {
+  hc machine ls --json 2>/dev/null | grep -o '"name" *: *"[^"]*"' | sed 's/^"name" *: *"//; s/"$//'
+}
+
+herd__admin_keys_step() {
+  local repo src dest="C:\ProgramData\ssh\administrators_authorized_keys"
+  repo="$(herd_repo)"
+  src="$repo/ssh/authorized_keys"
+  command -v cygpath >/dev/null 2>&1 && src="$(cygpath -w "$src")"
+  echo "herd: ADMIN STEP (windows sshd reads administrators_authorized_keys; run in an elevated PowerShell):"
+  echo "  Copy-Item -Force '$src' '$dest'; icacls.exe '$dest' /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F'"
+}
+
+herd_sync() {
+  local repo os self ak n u o present rc
+  repo="$(herd_repo)"; os="$(herd_os)"
+  git -C "$repo" pull --ff-only || { echo "herd: git pull failed; aborting sync" >&2; return 1; }
+  herd_config_apply || return 1
+  if [ "$os" = windows ]; then
+    herd__admin_keys_step
+  else
+    herd_merge_keys "$repo/ssh/authorized_keys" "$HOME/.ssh/authorized_keys" || return 1
+  fi
+  herd_install_ssh_block "$HOME/.ssh/config" || return 1
+  self="$(herd_self_name)"
+  present="$(herd__hc_machine_names)"
+  while read -r n u o; do
+    [ -n "$n" ] || continue
+    if [ "$n" = "$self" ]; then echo "$n self"; continue; fi
+    if printf '%s\n' "$present" | grep -qxF -- "$n"; then echo "$n present"; continue; fi
+    if ssh -o BatchMode=yes -o ConnectTimeout=5 "$n" true >/dev/null 2>&1; then
+      if hc machine add "$n" --name "$n" --install >/dev/null 2>&1; then echo "$n added"
+      else echo "$n add-failed"; fi
+    else
+      echo "$n offline"
+    fi
+  done < <(herd_machines)
+  return 0
+}
+
+herd_status() {
+  local self m
+  self="$(herd_self_name)"; [ -n "$self" ] || self=local
+  printf '┤ %s ├\n' "$self"
+  hc ls || echo offline
+  while read -r m; do
+    [ -n "$m" ] || continue
+    printf '┤ %s ├\n' "$m"
+    hc exec --on "$m" hc ls 2>/dev/null || echo offline
+  done < <(herd__hc_machine_names)
+  return 0
+}
+
 herd_usage() {
-  echo "usage: herd config apply [--headless] | herd config capture" >&2
+  echo "usage: herd config apply [--headless] | config capture | sync | status | register <name> <user> <os> [pubkey]" >&2
 }
 
 herd_main() {
   case "$1 $2" in
     "config apply") shift 2; herd_config_apply "$@" ;;
     "config capture") herd_config_capture ;;
+    "sync "*) herd_sync ;;
+    "status "*) herd_status ;;
+    "register "*) shift; herd_self_register "$1" "$2" "$3" "${4:-$HOME/.ssh/id_ed25519.pub}" ;;
     *) herd_usage; return 2 ;;
   esac
 }

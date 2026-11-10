@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Test stub: logs "<name> <args>", prints $STUB_DIR/<name>.out, exits with $STUB_DIR/<name>.rc.
+# Optional per-call overrides, used instead of the generic file when present:
+# hc.<arg1>-<arg2>.{out,rc} (e.g. hc.machine-ls.out) then hc.<arg1>.{out,rc} (e.g. hc.exec.rc).
 echo "hc $*" >> "${STUB_LOG:-/dev/null}"
-[ -f "$STUB_DIR/hc.out" ] && cat "$STUB_DIR/hc.out"
-if [ -f "$STUB_DIR/hc.rc" ]; then exit "$(cat "$STUB_DIR/hc.rc")"; fi
+out="$STUB_DIR/hc.out"; rc="$STUB_DIR/hc.rc"
+for k in "$1" "$1-$2"; do
+  [ -f "$STUB_DIR/hc.$k.out" ] && out="$STUB_DIR/hc.$k.out"
+  [ -f "$STUB_DIR/hc.$k.rc" ] && rc="$STUB_DIR/hc.$k.rc"
+done
+[ -f "$out" ] && cat "$out"
+if [ -f "$rc" ]; then exit "$(cat "$rc")"; fi
 exit 0
