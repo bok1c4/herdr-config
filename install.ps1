@@ -1,0 +1,181 @@
+# herdr-config bootstrap for Windows 11. Idempotent; safe to re-run. No admin needed.
+#   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 [-DryRun]
+# Env: HERD_NAME (machine name; else prompt defaulting to the short hostname).
+# Windows PowerShell 5.1 compatible. Keep this file ASCII.
+param([switch]$DryRun)
+
+$ErrorActionPreference = 'Stop'
+$Repo = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ReleasesUrl = 'https://releases.herdr.dev'
+
+function Say($m) { Write-Host $m }
+function Warn($m) { Write-Host "install: $m" -ForegroundColor Yellow }
+function Die($m) { Write-Host "install: $m" -ForegroundColor Red; exit 1 }
+
+# Prints the step name; returns $false in dry-run mode (caller skips the work).
+function Step($name) {
+    if ($DryRun) { Say "[dry-run] step: $name"; return $false }
+    Say "==> $name"
+    return $true
+}
+
+function Have($cmd) { return [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
+
+function Find-Bash {
+    # Git Bash: <git root>\bin\bash.exe, found via `git --exec-path` or `where git`.
+    $roots = @()
+    if (Have 'git') {
+        $ep = (& git --exec-path) -replace '/', '\'
+        if ($ep) { $roots += (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $ep))) }
+        $g = (Get-Command git).Source
+        $roots += (Split-Path -Parent (Split-Path -Parent $g))
+    }
+    $roots += 'C:\Program Files\Git'
+    foreach ($r in $roots) {
+        $b = Join-Path $r 'bin\bash.exe'
+        if (Test-Path $b) { return $b }
+    }
+    return $null
+}
+
+function Find-Hc {
+    $c = Get-Command hc.exe -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    $p = Join-Path $env:LOCALAPPDATA 'Programs\herdr-core\hc.exe'
+    if (Test-Path $p) { return $p }
+    return $null
+}
+
+function Invoke-Herd {
+    param([string[]]$HerdArgs)
+    $bash = Find-Bash
+    if (-not $bash) { Die 'Git Bash (bash.exe) not found; install Git for Windows' }
+    $herd = (Join-Path $Repo 'bin\herd') -replace '\\', '/'
+    & $bash $herd @HerdArgs
+}
+
+function Machine-Name {
+    if ($env:HERD_NAME) { return $env:HERD_NAME }
+    $def = $env:COMPUTERNAME.ToLower()
+    if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+        $a = Read-Host "Machine name [$def]"
+        if ($a) { return $a }
+    }
+    return $def
+}
+
+if (Step 'prerequisites') {
+    if (-not (Have 'git')) { Die 'git is missing; install Git for Windows from https://git-scm.com/downloads/win' }
+    if (-not (Have 'gh')) { Die 'gh is missing; install from https://cli.github.com then run: gh auth login' }
+    & gh auth status *> $null
+    if ($LASTEXITCODE -ne 0) { Die 'gh is not signed in; run: gh auth login' }
+    if (-not (Have 'ssh')) { Die 'OpenSSH client is missing (Settings > Optional features > OpenSSH Client)' }
+    if (-not (Have 'tailscale') -and -not (Test-Path 'C:\Program Files\Tailscale')) {
+        Warn 'Tailscale not found. Install from https://tailscale.com/download and sign in.'
+    }
+    if (-not (Find-Bash)) { Die 'Git Bash not found; install Git for Windows' }
+}
+
+if (Step 'herdr-app') {
+    if ((Have 'herdr-app') -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\herdr-app\herdr-app.exe'))) {
+        Say 'herdr-app already installed'
+    } else {
+        # Official installer (https://herdr.dev); also installs herdr-core if missing.
+        $s = (Invoke-RestMethod "$ReleasesUrl/app/install.ps1")
+        Invoke-Expression $s
+    }
+}
+
+if (Step 'herdr-core') {
+    if (Find-Hc) {
+        Say 'hc already installed'
+    } else {
+        $s = (Invoke-RestMethod "$ReleasesUrl/core/install.ps1")
+        Invoke-Expression $s
+        if (-not (Find-Hc)) { Warn 'hc not found after install; open a new terminal or see https://herdr.dev' }
+    }
+}
+
+if (Step 'claude-code') {
+    if ((Have 'claude') -or (Test-Path (Join-Path $env:USERPROFILE '.local\bin\claude.exe'))) {
+        Say 'claude already installed'
+    } else {
+        try { Invoke-Expression (Invoke-RestMethod 'https://claude.ai/install.ps1') }
+        catch { Warn 'Claude Code install failed; see https://code.claude.com/docs/en/setup' }
+    }
+}
+
+if (Step 'ssh-key') {
+    $ssh = Join-Path $env:USERPROFILE '.ssh'
+    New-Item -ItemType Directory -Force $ssh | Out-Null
+    $key = Join-Path $ssh 'id_ed25519'
+    if (-not (Test-Path $key)) {
+        & ssh-keygen -t ed25519 -N '""' -f $key -C "$env:USERNAME@$($env:COMPUTERNAME.ToLower())" | Out-Null
+        if ($LASTEXITCODE -ne 0) { Die 'ssh-keygen failed' }
+    }
+    Say ('public key: ' + (Get-Content "$key.pub" -Raw).Trim())
+}
+
+if (Step 'register') {
+    $name = Machine-Name
+    $env:HERD_NAME = $name
+    $res = (Invoke-Herd @('register', $name, $env:USERNAME, 'windows') | Select-Object -Last 1)
+    Say "register: $res"
+    if ($res -eq 'changed') {
+        & git -C $Repo add machines.txt ssh/authorized_keys
+        & git -C $Repo commit -m "chore: register $name" | Out-Null
+        & git -C $Repo push
+        if ($LASTEXITCODE -ne 0) {
+            Warn "push failed. Push manually: git -C `"$Repo`" push   (then run 'herd sync' on the other devices)"
+        }
+    }
+}
+
+if (Step 'sync') {
+    # Also prints the administrators_authorized_keys admin step.
+    Invoke-Herd @('sync')
+    if ($LASTEXITCODE -ne 0) { Warn 'herd sync reported a problem; re-run later' }
+}
+
+if (Step 'path-herd') {
+    $bash = Find-Bash
+    $dir = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'
+    $shim = Join-Path $dir 'herd.cmd'
+    $herd = Join-Path $Repo 'bin\herd'
+    $content = "@echo off`r`n`"$bash`" `"$herd`" %*`r`n"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    [IO.File]::WriteAllText($shim, $content, (New-Object Text.ASCIIEncoding))
+    Say "wrote $shim"
+}
+
+if (Step 'autostart') {
+    # HKCU Run (no admin): herdr-core starts at login so SSH works without opening Herdr.
+    $hc = Find-Hc
+    if (-not $hc) { Warn 'hc.exe not found; skipping autostart' }
+    else {
+        $val = "`"$hc`" server start"
+        $rk = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        $cur = (Get-ItemProperty -Path $rk -Name 'herdr-core' -ErrorAction SilentlyContinue).'herdr-core'
+        if ($cur -ne $val) { Set-ItemProperty -Path $rk -Name 'herdr-core' -Value $val }
+    }
+}
+
+if (Step 'admin-steps') {
+    Say 'ADMIN STEPS (run in an ELEVATED PowerShell; not run by this script):'
+    Say '  Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0'
+    Say '  Set-Service sshd -StartupType Automatic; Start-Service sshd'
+    Say '  New-NetFirewallRule -Name sshd-tailscale -DisplayName "OpenSSH (Tailscale only)" -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -InterfaceAlias Tailscale'
+    Say '  (authorized_keys copy into C:\ProgramData\ssh\administrators_authorized_keys with icacls Administrators:F and SYSTEM:F only: see the herd sync output above)'
+    Say '  New-ItemProperty -Path HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -PropertyType String -Force'
+}
+
+if (Step 'checklist') {
+    Say 'Checklist:'
+    foreach ($l in (Get-Content (Join-Path $Repo 'machines.txt') -ErrorAction SilentlyContinue)) {
+        $t = $l.Trim()
+        if ($t -and -not $t.StartsWith('#')) { Say ("  ssh " + ($t -split '\s+')[0] + " hc --version") }
+    }
+    Say '  hc machine ls'
+    Say '  hc templates'
+    Say "Remember: run 'claude' once to sign in; open a new terminal so PATH changes apply."
+}

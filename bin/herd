@@ -255,7 +255,7 @@ herd_sync() {
   local repo os self ak n u o present rc
   repo="$(herd_repo)"; os="$(herd_os)"
   git -C "$repo" pull --ff-only || { echo "herd: git pull failed; aborting sync" >&2; return 1; }
-  herd_config_apply || return 1
+  if [ -n "$HERD_HEADLESS" ]; then herd_config_apply --headless || return 1; else herd_config_apply || return 1; fi
   if [ "$os" = windows ]; then
     herd__admin_keys_step
   else

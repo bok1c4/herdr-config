@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Tests for install.sh (dry-run), install.ps1 (-DryRun), and the shell guard.
+
+STEPS_ALL="prerequisites herdr-app herdr-core claude-code ssh-key register sync path-herd shell-guard admin-steps checklist"
+
+dry_steps() { # args to install.sh -> step names, one per line
+  bash "$ROOT/install.sh" "$@" | sed -n 's/^\[dry-run\] step: //p'
+}
+
+test_install_sh_dry_run_lists_steps() {
+  mk_sandbox
+  local out rc got
+  out="$(bash "$ROOT/install.sh" --dry-run)"; rc=$?
+  assert_eq 0 "$rc" "exit code"
+  got="$(printf '%s\n' "$out" | sed -n 's/^\[dry-run\] step: //p' | tr '\n' ' ' | sed 's/ $//')"
+  assert_eq "$STEPS_ALL" "$got" "step order"
+  [ ! -e "$HOME/.local/bin/herd" ] || { echo "dry-run created symlink"; return 1; }
+  [ ! -e "$HOME/.ssh" ] || { echo "dry-run created .ssh"; return 1; }
+  [ ! -s "$STUB_LOG" ] || { echo "dry-run called stubs:"; cat "$STUB_LOG"; return 1; }
+}
+
+test_install_sh_headless_omits_app() {
+  mk_sandbox
+  local got
+  got="$(dry_steps --headless --dry-run | tr '\n' ' ' | sed 's/ $//')"
+  assert_not_contains "$got" "herdr-app" "no app step"
+  assert_contains "$got" "herdr-core" "core step"
+  assert_contains "$got" "register" "register step"
+}
+
+test_guard() {
+  local f="$ROOT/shell/herdr-guard.sh"
+  ( unset HC_TERMINAL_ID HERDR_ENV; source "$f"; herdr_inside ) && { echo "inside without env"; return 1; }
+  ( unset HERDR_ENV; export HC_TERMINAL_ID=t1; source "$f"; herdr_inside ) || { echo "HC_TERMINAL_ID not detected"; return 1; }
+  ( unset HC_TERMINAL_ID; export HERDR_ENV=1; source "$f"; herdr_inside ) || { echo "HERDR_ENV not detected"; return 1; }
+}
+
+test_guard_line_added_once() {
+  mk_sandbox
+  : > "$HOME/.bashrc"; : > "$HOME/.zshrc"
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  install_guard_lines; install_guard_lines
+  assert_eq 1 "$(grep -c 'herdr-guard.sh' "$HOME/.bashrc")" "bashrc count"
+  assert_eq 1 "$(grep -c 'herdr-guard.sh' "$HOME/.zshrc")" "zshrc count"
+  assert_contains "$(cat "$HOME/.bashrc")" "source \"$ROOT/shell/herdr-guard.sh\"" "source line"
+}
+
+test_guard_skips_missing_rc() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  install_guard_lines
+  [ ! -e "$HOME/.zshrc" ] && [ ! -e "$HOME/.bashrc" ] || { echo "created rc file"; return 1; }
+}
+
+test_install_ps1_dry_run() {
+  command -v powershell.exe >/dev/null 2>&1 || { echo "skip: no powershell.exe"; return 0; }
+  mk_sandbox
+  local ps1 out rc got
+  ps1="$(cygpath -w "$ROOT/install.ps1")"
+  out="$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ps1" -DryRun 2>&1 | tr -d '\r')"; rc=$?
+  assert_eq 0 "$rc" "exit code: $out"
+  got="$(printf '%s\n' "$out" | sed -n 's/^\[dry-run\] step: //p' | tr '\n' ' ' | sed 's/ $//')"
+  assert_eq "prerequisites herdr-app herdr-core claude-code ssh-key register sync path-herd autostart admin-steps checklist" "$got" "ps1 steps"
+}
