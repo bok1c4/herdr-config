@@ -153,7 +153,7 @@ One shared base, applied on all OSes (same muscle memory everywhere), with per-O
 | Focus pane left/down/up/right | `ctrl-shift-h/j/k/l` |
 | Swap pane | `alt-shift-h/j/k/l` |
 | Split right | `ctrl-shift-\`, `ctrl-shift-o` |
-| Split down | `ctrl-shift-minus`, `ctrl-shift-e` |
+| Split down | `ctrl-shift--`, `ctrl-shift-e` |
 | Zoom pane | `ctrl-shift-z` |
 | Close pane | `ctrl-shift-x` |
 | New tab / close tab | `ctrl-shift-t` / `ctrl-shift-w` |
