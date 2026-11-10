@@ -28,6 +28,10 @@ cd ~/code/herdr-config && ./install.sh
 
 - Admin step: `sudo apt install openssh-server && sudo systemctl enable --now ssh`; set `PasswordAuthentication no` in `/etc/ssh/sshd_config.d/`.
 
+## tmux guard (macOS and Linux)
+
+The installer puts `source <repo>/shell/herdr-guard.sh` at the TOP of `~/.bashrc` and `~/.zshrc` (and creates `~/.zshrc` on macOS if it is missing). That only defines `herdr_inside`; it does not stop tmux by itself. If your rc file auto-starts tmux, wrap that line as `herdr_inside || tmux new-session -A -s main` (your usual tmux command after `||`), so tmux still starts over plain SSH but never inside Herdr.
+
 ## Windows 11
 
 ```powershell

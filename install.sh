@@ -165,12 +165,20 @@ step_path_herd() {
   case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "$HOME/.local/bin is not on PATH; add it to your shell profile" ;; esac
 }
 
-# Add `source <repo>/shell/herdr-guard.sh` once to each existing rc file.
+# Add `source <repo>/shell/herdr-guard.sh` once, at the TOP of each existing rc
+# file, so herdr_inside exists before any tmux autostart further down. macOS
+# uses zsh by default and may have no ~/.zshrc yet: create it there.
+# The rc file is rewritten in place (cat >), so a symlinked rc stays a symlink.
 install_guard_lines() {
-  local rc line="source \"$INSTALL_REPO/shell/herdr-guard.sh\""
+  local rc tmp line="source \"$INSTALL_REPO/shell/herdr-guard.sh\""
+  if [ "$(inst_os)" = macos ] && [ ! -e "$HOME/.zshrc" ]; then : > "$HOME/.zshrc"; fi
   for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
     [ -f "$rc" ] || continue
-    grep -qF "shell/herdr-guard.sh" "$rc" || printf '\n# herdr-config tmux guard\n%s\n' "$line" >> "$rc"
+    grep -qF "shell/herdr-guard.sh" "$rc" && continue
+    tmp="$(mktemp)" || return 1
+    { printf '# herdr-config tmux guard (wrap a tmux autostart as: herdr_inside || tmux ...)\n%s\n\n' "$line"; cat "$rc"; } > "$tmp" \
+      && cat "$tmp" > "$rc"
+    rm -f "$tmp"
   done
 }
 

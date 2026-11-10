@@ -48,7 +48,7 @@ test_guard_line_added_once() {
 test_guard_skips_missing_rc() {
   mk_sandbox
   INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
-  install_guard_lines
+  HERD_OS=linux install_guard_lines
   [ ! -e "$HOME/.zshrc" ] && [ ! -e "$HOME/.bashrc" ] || { echo "created rc file"; return 1; }
 }
 
@@ -318,4 +318,28 @@ test_install_ps1_printed_sshd_edit_is_idempotent() {
   line="${line//"$w"/"$wb"}"
   ps1_run_funcs "" "$line" >/dev/null; ps1_run_funcs "" "$line" >/dev/null
   assert_eq "$(printf 'PasswordAuthentication no\nPubkeyAuthentication yes\nMatch Group administrators\n       AuthorizedKeysFile x')" "$(tr -d '\r' < "$bare")" "missing setting added at the top (outside Match), once"
+}
+
+# Item 12: the guard must be sourced before any tmux autostart in the rc file.
+test_guard_line_goes_first() {
+  mk_sandbox
+  printf 'export EDITOR=nvim\nherdr_inside || tmux new-session -A -s main\n' > "$HOME/.bashrc"
+  cp "$HOME/.bashrc" "$HOME/.zshrc"
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  install_guard_lines; install_guard_lines
+  local rc
+  for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
+    assert_eq "source \"$ROOT/shell/herdr-guard.sh\"" "$(sed -n 2p "$rc")" "source line at the top of $rc"
+    assert_eq 1 "$(grep -c 'herdr-guard.sh' "$rc")" "once in $rc"
+    assert_eq "$(printf 'export EDITOR=nvim\nherdr_inside || tmux new-session -A -s main')" "$(tail -n 2 "$rc")" "rest of $rc kept, after the guard"
+  done
+}
+
+test_guard_creates_zshrc_on_macos() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  HERD_OS=macos install_guard_lines
+  assert_file "$HOME/.zshrc"
+  assert_contains "$(cat "$HOME/.zshrc")" "source \"$ROOT/shell/herdr-guard.sh\"" "guard in new zshrc"
+  [ ! -e "$HOME/.bashrc" ] || { echo "bashrc created"; return 1; }
 }

@@ -12,6 +12,7 @@
 
 ## mac and desk-linux
 Follow `docs/new-device.md` on each: Tailscale (device renamed to `mac` / `desk-linux`), `gh auth login`, git identity, clone, `./install.sh` (mac: enable Remote Login; Linux: openssh-server). Then `git push` the registration if the installer's push failed, and run `herd sync` on the other devices. Nothing on mac or desk-linux has been verified.
+- tmux: the installer sources the guard at the top of `~/.bashrc` / `~/.zshrc`; wrap your tmux autostart as `herdr_inside || tmux ...` (e.g. `herdr_inside || tmux new-session -A -s main`), or tmux will still start inside Herdr.
 
 ## Manual checks
 - In Herdr: Ctrl+Shift+h/j/k/l move between panes; Ctrl+Shift+\ splits right; Ctrl+Shift+- splits down.
