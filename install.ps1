@@ -90,8 +90,44 @@ function Machine-Name {
     return $def
 }
 
+# Registering this device commits to the repo, which needs a git identity.
+function Test-GitIdentity {
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        $n = & git -C $Repo config user.name 2>$null
+        $e = & git -C $Repo config user.email 2>$null
+    } finally { $ErrorActionPreference = $old }
+    return [bool]($n -and $e)
+}
+
+# Register this machine, then commit and push machines.txt / authorized_keys
+# when they changed or an earlier run left them uncommitted. A failed commit
+# (usually no git identity) stops here: nothing is pushed.
+function Register-Machine {
+    $name = Machine-Name
+    $env:HERD_NAME = $name
+    $res = (Invoke-Herd @('register', $name, $env:USERNAME, 'windows') | Select-Object -Last 1)
+    if ($LASTEXITCODE -ne 0) { Die "herd register failed for name '$name'" }
+    Say "register: $res"
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $dirty = & git -C $Repo status --porcelain -- machines.txt ssh/authorized_keys 2>$null }
+    finally { $ErrorActionPreference = $old }
+    if (($res -ne 'changed') -and -not $dirty) { return }
+    $rc = Invoke-Native { git -C $Repo add machines.txt ssh/authorized_keys }
+    if ($rc -eq 0) { $rc = Invoke-Native { git -C $Repo commit -m "chore: register $name" } }
+    if ($rc -ne 0) {
+        Warn 'could not commit the registration (git identity missing?). Run: git config --global user.name "Your Name"; git config --global user.email you@example.com   then re-run install.ps1'
+        return
+    }
+    $rc = Invoke-Native { git -C $Repo push }
+    if ($rc -ne 0) {
+        Warn "push failed. Push manually: git -C `"$Repo`" push   (then run 'herd sync' on the other devices)"
+    }
+}
+
 if (Step 'prerequisites') {
     if (-not (Have 'git')) { Die 'git is missing; install Git for Windows from https://git-scm.com/downloads/win' }
+    if (-not (Test-GitIdentity)) { Warn 'git user.name / user.email are not set; the registration commit will fail. Run: git config --global user.name "Your Name"; git config --global user.email you@example.com' }
     if (-not (Have 'gh')) { Die 'gh is missing; install from https://cli.github.com then run: gh auth login' }
     $rc = Invoke-Native { gh auth status }
     if ($rc -ne 0) { Die 'gh is not signed in; run: gh auth login' }
@@ -142,20 +178,7 @@ if (Step 'ssh-key') {
     Say ('public key: ' + (Get-Content "$key.pub" -Raw).Trim())
 }
 
-if (Step 'register') {
-    $name = Machine-Name
-    $env:HERD_NAME = $name
-    $res = (Invoke-Herd @('register', $name, $env:USERNAME, 'windows') | Select-Object -Last 1)
-    Say "register: $res"
-    if ($res -eq 'changed') {
-        $null = Invoke-Native { git -C $Repo add machines.txt ssh/authorized_keys }
-        $null = Invoke-Native { git -C $Repo commit -m "chore: register $name" }
-        $rc = Invoke-Native { git -C $Repo push }
-        if ($rc -ne 0) {
-            Warn "push failed. Push manually: git -C `"$Repo`" push   (then run 'herd sync' on the other devices)"
-        }
-    }
-}
+if (Step 'register') { Register-Machine }
 
 if (Step 'sync') {
     # Also prints the administrators_authorized_keys admin step.

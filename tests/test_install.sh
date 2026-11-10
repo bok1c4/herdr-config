@@ -177,3 +177,109 @@ ps1_run_funcs() { # "names" code
   } > "$f"
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$f")" < /dev/null 2>&1 | tr -d '\r'
 }
+
+test_install_sh_commit_failure_stops_before_push() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  printf 'commit|1|\n' > "$STUB_DIR/git.rules"
+  local out rc=0; out="$(inst_commit_registration newbox changed 2>&1)" || rc=$?
+  [ "$rc" -ne 0 ] || { echo "returned 0 despite failed commit"; return 1; }
+  assert_contains "$out" "git config --global user.name" "tells how to fix"
+  assert_contains "$out" "re-run" "says re-run"
+  assert_contains "$(cat "$STUB_LOG")" "commit -m chore: register newbox" "commit tried"
+  assert_not_contains "$(cat "$STUB_LOG")" "push" "no push after failed commit"
+}
+
+test_install_sh_commit_then_push() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  inst_commit_registration newbox changed >/dev/null 2>&1
+  assert_eq "$(printf 'add machines.txt ssh/authorized_keys\ncommit -m chore: register newbox\npush')" \
+    "$(grep -oE '(add|commit|push).*' "$STUB_LOG")" "add, commit, push"
+}
+
+test_install_sh_rerun_commits_leftover_registration() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  printf 'status --porcelain|0| M machines.txt\n' > "$STUB_DIR/git.rules"
+  inst_commit_registration newbox unchanged >/dev/null 2>&1
+  assert_contains "$(cat "$STUB_LOG")" "commit -m chore: register newbox" "uncommitted registration committed"
+  assert_contains "$(cat "$STUB_LOG")" "push" "and pushed"
+  : > "$STUB_LOG"; rm -f "$STUB_DIR/git.rules"
+  inst_commit_registration newbox unchanged >/dev/null 2>&1
+  assert_not_contains "$(cat "$STUB_LOG")" "commit" "clean and unchanged: nothing to commit"
+}
+
+test_install_sh_warns_missing_git_identity() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  printf 'config user.name|0|Boris\nconfig user.email|1|\n' > "$STUB_DIR/git.rules"
+  local out; out="$(check_git_identity 2>&1)"
+  assert_contains "$out" "user.email" "warns"
+  printf 'config user.name|0|Boris\nconfig user.email|0|b@x.test\n' > "$STUB_DIR/git.rules"
+  assert_eq "" "$(check_git_identity 2>&1)" "silent when set"
+  assert_contains "$(declare -f step_prerequisites)" "check_git_identity" "prerequisites check it"
+}
+
+# PowerShell mocks for the register step: git and Invoke-Herd are functions,
+# which PowerShell prefers over git.exe.
+PS1_REGISTER_MOCKS="
+\$Repo = 'C:\nowhere\herdr-config'
+\$global:log = @(); \$global:commitRc = 0; \$global:dirty = \$null; \$global:emailSet = \$true
+function git { \$a = \$args -join ' '; \$global:log += \$a; \$global:LASTEXITCODE = 0
+  if (\$a -match ' commit ') { \$global:LASTEXITCODE = \$global:commitRc }
+  if (\$a -match 'status --porcelain') { \$global:dirty }
+  if (\$a -match 'config user.name') { 'Boris' }
+  if (\$a -match 'config user.email') { if (\$global:emailSet) { 'b@x.test' } else { \$global:LASTEXITCODE = 1 } } }
+function Invoke-Herd { param([string[]]\$HerdArgs) \$global:LASTEXITCODE = 0; 'changed' }
+\$env:HERD_NAME = 'newbox'
+"
+
+test_install_ps1_commit_failure_stops_before_push() {
+  command -v powershell.exe >/dev/null 2>&1 || { echo "skip: no powershell.exe"; return 0; }
+  local out
+  out="$(ps1_run_funcs "Register-Machine Machine-Name Saved-Name Invoke-Native Say Warn Die" "$PS1_REGISTER_MOCKS
+\$global:commitRc = 1
+Register-Machine
+'LOG:' + (\$global:log -join ';')
+")"
+  assert_contains "$out" "commit -m chore: register newbox" "commit tried: $out"
+  assert_contains "$out" "git config --global user.name" "tells how to fix: $out"
+  assert_not_contains "$out" "push" "no push after failed commit: $out"
+}
+
+test_install_ps1_commit_then_push() {
+  command -v powershell.exe >/dev/null 2>&1 || { echo "skip: no powershell.exe"; return 0; }
+  local out
+  out="$(ps1_run_funcs "Register-Machine Machine-Name Saved-Name Invoke-Native Say Warn Die" "$PS1_REGISTER_MOCKS
+Register-Machine
+'LOG:' + (\$global:log -join ';')
+")"
+  assert_contains "$out" "add machines.txt ssh/authorized_keys;-C C:\nowhere\herdr-config commit -m chore: register newbox;-C C:\nowhere\herdr-config push" "add, commit, push: $out"
+}
+
+test_install_ps1_warns_missing_git_identity() {
+  command -v powershell.exe >/dev/null 2>&1 || { echo "skip: no powershell.exe"; return 0; }
+  local out
+  out="$(ps1_run_funcs "Test-GitIdentity" "$PS1_REGISTER_MOCKS
+'set=' + (Test-GitIdentity)
+\$global:emailSet = \$false
+'unset=' + (Test-GitIdentity)
+")"
+  assert_contains "$out" "set=True" "identity present: $out"
+  assert_contains "$out" "unset=False" "email missing: $out"
+  assert_contains "$(cat "$ROOT/install.ps1")" "if (-not (Test-GitIdentity)) { Warn" "prerequisites warn"
+}
+
+test_install_sh_step_register_no_push_after_failed_commit() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  INSTALL_REPO="$HOME/fake-repo"; mkdir -p "$INSTALL_REPO/bin"
+  printf '#!/usr/bin/env bash\necho changed\n' > "$INSTALL_REPO/bin/herd"; chmod +x "$INSTALL_REPO/bin/herd"
+  printf 'commit|1|\n' > "$STUB_DIR/git.rules"
+  local out rc=0; out="$( (HERD_NAME=newbox step_register) 2>&1 )" || rc=$?
+  assert_eq 1 "$rc" "register step reports the failure"
+  assert_contains "$(cat "$STUB_LOG")" "commit -m chore: register newbox" "commit tried"
+  assert_not_contains "$(cat "$STUB_LOG")" "push" "no push after failed commit"
+  assert_contains "$out" "user.email" "message names the fix"
+}

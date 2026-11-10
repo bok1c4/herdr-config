@@ -40,6 +40,7 @@ run_remote_installer() {
 step_prerequisites() {
   step prerequisites || return 0
   have git || die "git is missing; install it first (macOS: xcode-select --install; Ubuntu: sudo apt install git)"
+  check_git_identity
   have ssh || die "OpenSSH client is missing (Ubuntu: sudo apt install openssh-client)"
   have gh || die "gh is missing; install from https://cli.github.com then run: gh auth login"
   gh auth status >/dev/null 2>&1 || die "gh is not signed in; run: gh auth login"
@@ -108,13 +109,34 @@ step_register() {
   name="$(inst_name)"; export HERD_NAME="$name"
   res="$("$INSTALL_REPO/bin/herd" register "$name" "$(id -un)" "$(inst_os)")" || die "herd register failed"
   say "register: $res"
-  if [ "$res" = changed ]; then
-    git -C "$INSTALL_REPO" add machines.txt ssh/authorized_keys &&
-      git -C "$INSTALL_REPO" commit -m "chore: register $name" >/dev/null || warn "commit failed"
-    if ! git -C "$INSTALL_REPO" push; then
-      warn "push failed. Push manually: git -C \"$INSTALL_REPO\" push   (then run 'herd sync' on the other devices)"
-    fi
+  inst_commit_registration "$name" "$res"
+}
+
+# Commit and push the registration when it changed machines.txt /
+# authorized_keys, or when an earlier run left them uncommitted. A failed
+# commit (usually no git identity) stops here: nothing is pushed.
+inst_commit_registration() {
+  local name="$1" res="$2" dirty
+  dirty="$(git -C "$INSTALL_REPO" status --porcelain -- machines.txt ssh/authorized_keys 2>/dev/null)"
+  [ "$res" = changed ] || [ -n "$dirty" ] || return 0
+  if ! git -C "$INSTALL_REPO" add machines.txt ssh/authorized_keys \
+     || ! git -C "$INSTALL_REPO" commit -m "chore: register $name" >/dev/null; then
+    warn "could not commit the registration (git identity missing?). Run: git config --global user.name \"Your Name\"; git config --global user.email you@example.com   then re-run the installer"
+    return 1
   fi
+  if ! git -C "$INSTALL_REPO" push; then
+    warn "push failed. Push manually: git -C \"$INSTALL_REPO\" push   (then run 'herd sync' on the other devices)"
+  fi
+  return 0
+}
+
+# Warn early: registering this device commits to the repo, which needs a git identity.
+check_git_identity() {
+  if [ -z "$(git -C "$INSTALL_REPO" config user.name 2>/dev/null)" ] \
+     || [ -z "$(git -C "$INSTALL_REPO" config user.email 2>/dev/null)" ]; then
+    warn "git user.name / user.email are not set; the registration commit will fail. Run: git config --global user.name \"Your Name\"; git config --global user.email you@example.com"
+  fi
+  return 0
 }
 
 step_sync() {
