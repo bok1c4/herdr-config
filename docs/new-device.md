@@ -35,7 +35,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
 ```
 
 - Needs Git for Windows (Git Bash runs `herd`). No admin for the installer itself; it adds a `herd.cmd` shim and an HKCU Run entry so herdr-core starts at login.
-- Admin steps (printed by the installer, run in an elevated PowerShell): install the OpenSSH Server capability, set `sshd` to Automatic and start it, add a firewall rule for TCP 22 limited to the Tailscale interface and disable the capability's own allow-from-anywhere rule (`Disable-NetFirewallRule -Name OpenSSH-Server-In-TCP`), copy `ssh\authorized_keys` to `C:\ProgramData\ssh\administrators_authorized_keys` (permissions Administrators and SYSTEM only; the exact command is printed by `herd sync`), set the default SSH shell to PowerShell, set `PasswordAuthentication no` in `C:ProgramDatasshsshd_config` and `Restart-Service sshd`.
+- Admin steps (printed by the installer, run in an elevated PowerShell): install the OpenSSH Server capability, set `sshd` to Automatic and start it, add a firewall rule for TCP 22 limited to the Tailscale interface and disable the capability's own allow-from-anywhere rule (`Disable-NetFirewallRule -Name OpenSSH-Server-In-TCP`), copy `ssh\authorized_keys` to `C:\ProgramData\ssh\administrators_authorized_keys` (permissions Administrators and SYSTEM only; the exact command is printed by `herd sync`), set the default SSH shell to PowerShell, set `PasswordAuthentication no` in `C:\ProgramData\ssh\sshd_config` and `Restart-Service sshd`.
 
 ## After the installer
 
