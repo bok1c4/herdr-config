@@ -129,6 +129,9 @@ test_sync_windows_prints_admin_step() {
   local out; out="$(herd_sync)"
   assert_contains "$out" "administrators_authorized_keys" "admin file named"
   assert_contains "$out" "icacls" "icacls"
+  assert_contains "$out" "Add-Content" "appends missing lines"
+  assert_not_contains "$out" "Copy-Item" "no overwrite"
+  assert_contains "$out" "Test-Path" "creates if missing"
   assert_contains "$out" "Administrators" "admins"
   assert_contains "$out" "SYSTEM" "system"
   [ ! -f "$HOME/.ssh/authorized_keys" ] || { echo "windows must not write ~/.ssh/authorized_keys"; return 1; }
@@ -145,4 +148,18 @@ test_status_offline_and_present() {
   assert_contains "$out" "┤ mac ├" "remote header"
   assert_contains "$out" "offline" "offline"
   assert_contains "$(cat "$STUB_LOG")" "hc exec --on mac hc ls" "remote call"
+}
+
+test_ssh_block_orphan_begin_keeps_rest() {
+  mk_sync_repo; load_herd
+  local f="$HOME/ssh_config"
+  printf 'Host a\n  HostName a\n# >>> herdr-config >>>\nHost other\n  HostName o\n' > "$f"
+  herd_install_ssh_block "$f"
+  local once; once="$(cat "$f")"
+  assert_contains "$once" "Host other" "other survives"
+  assert_contains "$once" "Host a" "a survives"
+  assert_eq "1" "$(grep -c '^# >>> herdr-config >>>' "$f")" "one begin"
+  assert_eq "1" "$(grep -c '^# <<< herdr-config <<<' "$f")" "one end"
+  herd_install_ssh_block "$f"
+  assert_eq "$once" "$(cat "$f")" "idempotent after repair"
 }

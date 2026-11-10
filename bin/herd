@@ -193,9 +193,11 @@ herd_install_ssh_block() {
   rest=""
   if [ -f "$f" ]; then
     rest="$(tr -d '\r' < "$f" | awk -v b="$HERD_MARK_BEGIN" -v e="$HERD_MARK_END" '
-      $0 == b { skip = 1; next }
-      skip && $0 == e { skip = 0; next }
-      !skip { print }')"
+      $0 == b { skip = 1; buf = ""; next }
+      skip && $0 == e { skip = 0; buf = ""; next }
+      skip { buf = buf $0 "\n"; next }
+      { print }
+      END { if (skip) printf "%s", buf }')"
   fi
   if [ -n "$rest" ]; then printf '%s\n\n%s\n' "$rest" "$block" > "$f"
   else printf '%s\n' "$block" > "$f"; fi
@@ -246,7 +248,7 @@ herd__admin_keys_step() {
   src="$repo/ssh/authorized_keys"
   command -v cygpath >/dev/null 2>&1 && src="$(cygpath -w "$src")"
   echo "herd: ADMIN STEP (windows sshd reads administrators_authorized_keys; run in an elevated PowerShell):"
-  echo "  Copy-Item -Force '$src' '$dest'; icacls.exe '$dest' /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F'"
+  printf '%s\n' "  \$d='$dest'; if (-not (Test-Path \$d)) { New-Item -ItemType File -Path \$d -Force | Out-Null }; \$have=@(Get-Content \$d | ForEach-Object { \$_.Trim() }); Get-Content '$src' | ForEach-Object { \$_.Trim() } | Where-Object { \$_ -and (\$have -notcontains \$_) } | Add-Content -Path \$d; icacls.exe \$d /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F'"
 }
 
 herd_sync() {
