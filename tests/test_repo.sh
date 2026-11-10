@@ -23,3 +23,13 @@ INNER
   assert_contains "$out" "FAIL test_bad" "failing non-final assert must FAIL the test"
   [ "$rc" -ne 0 ] || { echo "runner exited 0 despite failing test"; return 1; }
 }
+
+# A 100644 stub is skipped by PATH lookup on mac/Linux, so the real tool runs.
+test_scripts_are_executable_in_index() {
+  local out bad
+  out="$(cd "$ROOT" && git ls-files -s -- 'tests/stubs/*' bin/herd install.sh tests/run.sh shell/herdr-guard.sh)"
+  assert_contains "$out" "tests/stubs/curl" "stubs listed"
+  assert_contains "$out" "shell/herdr-guard.sh" "guard listed"
+  bad="$(printf '%s\n' "$out" | awk '$1 != "100755"')"
+  assert_eq "" "$bad" "every listed file is 100755"
+}
