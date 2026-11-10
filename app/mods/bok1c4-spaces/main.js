@@ -11,7 +11,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, terminals, run, openOverlay, exec, readTextFile, appHome, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
-import { SPINNER, SPIN_MS, PULSE, PALETTE, statusGlyph, statusColor, statusPulse, topStatus, machineColors, machineOs, platformOs, selfName } from "./status.js";
+import { PALETTE, mark, erroredIds, topStatus, machineColors, machineOs, platformOs, selfName } from "./status.js";
 
 const FONT = "JetBrains Mono";
 const ICONS = "mods/bok1c4-spaces";
@@ -40,30 +40,6 @@ const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
-
-// A status glyph: spinner for working (native frames), blocked pulses
-// (native loop), nothing for an unknown status.
-export function mark(status) {
-  const g = statusGlyph(status, 0);
-  return div().w(14).flex_none().text_color(statusColor(status))
-    .when(status === "working", (el) => el.frames(SPINNER, SPIN_MS))
-    .when(statusPulse(status), (el) => el.loop("opacity", PULSE))
-    .child(g);
-}
-
-// A space's status: Herdr's (blocked > done > working > idle), raised to
-// error when one of its terminals reports an error and nothing outranks it.
-// Remote terminals (`vps/t7`) label their space with the id local to that machine.
-function errored() {
-  const out = new Set();
-  for (const k of terminals()) {
-    const id = k.labels?.["herdr.space"];
-    if (k.status !== "error" || !id) continue;
-    const at = String(k.address ?? "");
-    out.add(at.includes("/") ? `${at.split("/")[0]}/${id}` : id);
-  }
-  return out;
-}
 
 export default class Spaces extends View {
   init(_props, cx) {
@@ -483,7 +459,9 @@ export default class Spaces extends View {
   render() {
     const t = theme();
     const collapsed = narrow();
-    this.errored = errored();
+    // A space's status: Herdr's (blocked > done > working > idle), raised to
+    // error when one of its terminals reports an error and nothing outranks it.
+    this.errored = erroredIds(terminals(), "herdr.space");
     // Other shipped mods (tabs, pickers) read each space's avatar color from here.
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();

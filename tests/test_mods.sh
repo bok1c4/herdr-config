@@ -62,14 +62,14 @@ test_no_timers() {
   assert_eq "" "$hits" "no setTimeout/setInterval in mods"
 }
 
-# Animation only through gpui-kit's native frames/loop.
+# Animation only through gpui-kit's native frames/loop: in status.js's
+# mark(), which every bok1c4 mod imports.
 test_native_animation() {
-  local f
-  for f in "$ROOT"/app/mods/bok1c4-spaces/main.js "$ROOT"/app/mods/bok1c4-agents/main.js; do
-    assert_file "$f"
-    assert_contains "$(cat "$f")" 'from "./status.js"' "$f imports ./status.js"
-    assert_contains "$(cat "$f")" '.frames(SPINNER' "$f spins with frames"
-    assert_contains "$(cat "$f")" '.loop("opacity"' "$f pulses with loop"
+  local s="$ROOT/app/mods/_shared/status.js" d
+  assert_contains "$(cat "$s")" '.frames(SPINNER, SPIN_MS)' "status.js spins with frames"
+  assert_contains "$(cat "$s")" '.loop("opacity", PULSE)' "status.js pulses with loop"
+  for d in $(repo_mods); do
+    assert_contains "$(cat "$d/main.js")" 'from "./status.js"' "$d imports ./status.js"
   done
 }
 
@@ -139,4 +139,156 @@ test_mods_read_self_and_platform() {
   done
   assert_contains "$(cat "$ROOT/app/mods/bok1c4-spaces/main.js")" 'platformOs(window()' "local OS from window().platform"
   assert_contains "$(cat "$ROOT/app/mods/_shared/status.js")" 'export function platformOs' "platformOs exported"
+}
+
+# --- Task 9: the bok1c4 layout and its tabs, pane header, status bar, brand ---
+
+LAYOUT_JSON="$ROOT/app/layouts/bok1c4.json"
+
+# The json_flat path of the node whose id is $2 ("" when none).
+node_path() { # file id
+  json_flat "$1" | awk -F'\t' -v id="$2" '$2 == id && $1 ~ /(^|\.)id$/ { sub(/\.id$/, "", $1); print $1; exit }'
+}
+
+test_layout_json_sane() {
+  assert_file "$LAYOUT_JSON"
+  assert_json_sane "$LAYOUT_JSON" "bok1c4.json"
+  assert_eq "main" "$(json_get "$LAYOUT_JSON" '.cloned_from.name')" "cloned from main"
+}
+
+# Ruling R3: match `"mod": "<name>"`; node ids like "spaces" may stay.
+test_layout_uses_clones() {
+  local f m; assert_file "$LAYOUT_JSON"; f="$(cat "$LAYOUT_JSON")"
+  for m in bok1c4-spaces bok1c4-agents bok1c4-tabs bok1c4-pane bok1c4-status bok1c4-chrome; do
+    grep -qE "\"mod\": *\"$m\"" "$LAYOUT_JSON" || { echo "layout does not use $m"; return 1; }
+  done
+  for m in spaces agents tabs pane workspace-status workspace-chrome; do
+    if grep -qE "\"mod\": *\"$m\"" "$LAYOUT_JSON"; then echo "layout still uses shipped $m"; return 1; fi
+  done
+}
+
+test_layout_square() {
+  local radii
+  assert_file "$LAYOUT_JSON"
+  radii="$(grep -oE '"radius": *[0-9.]+' "$LAYOUT_JSON" | grep -vE ': *0$' || true)"
+  assert_eq "" "$radii" "every radius is 0"
+  grep -qE '"radius": *0' "$LAYOUT_JSON" || { echo "pane frame radius not set to 0"; return 1; }
+  assert_eq "layouts/bok1c4.svg" "$(json_get "$LAYOUT_JSON" '.preview')" "root preview"
+  assert_not_contains "$(cat "$LAYOUT_JSON")" '"shadow"' "no shadows"
+}
+
+test_layout_has_status_bar() {
+  local work last
+  assert_file "$LAYOUT_JSON"
+  work="$(node_path "$LAYOUT_JSON" work)"
+  [ -n "$work" ] || { echo "no work column"; return 1; }
+  assert_eq "column" "$(json_get "$LAYOUT_JSON" "$work.type")" "work is a column"
+  last="$(json_flat "$LAYOUT_JSON" | awk -F'\t' -v p="$work.children[" '
+    index($1, p) == 1 { r = substr($1, length(p) + 1); split(r, a, "]"); if (a[1] + 0 > m) m = a[1] + 0 }
+    END { print m + 0 }')"
+  assert_eq "bok1c4-status" "$(json_get "$LAYOUT_JSON" "$work.children[$last].content.mod")" "last child of work"
+  assert_eq "block" "$(json_get "$LAYOUT_JSON" "$work.children[$last].type")" "status is a block"
+  assert_eq "24" "$(json_get "$LAYOUT_JSON" "$work.children[$last].size.px")" "status bar 24 px"
+}
+
+# Pane frames: gap 6, 1px bg2 border, yellow focus, square, the bok1c4-pane header.
+test_layout_pane_frames() {
+  local main pane
+  main="$(node_path "$LAYOUT_JSON" main)"
+  [ -n "$main" ] || { echo "no main block"; return 1; }
+  pane="$main.content.pane"
+  assert_eq "active" "$(json_get "$LAYOUT_JSON" "$main.content.tab")" "main shows the active tab"
+  assert_eq "6" "$(json_get "$LAYOUT_JSON" "$pane.gap")" "pane gap"
+  assert_eq "0" "$(json_get "$LAYOUT_JSON" "$pane.radius")" "pane radius"
+  assert_eq "1" "$(json_get "$LAYOUT_JSON" "$pane.border.width")" "pane border width"
+  assert_eq "#504945" "$(json_get "$LAYOUT_JSON" "$pane.border.color")" "pane border bg2"
+  assert_eq "#fabd2f" "$(json_get "$LAYOUT_JSON" "$pane.focus.color")" "focus border yellow"
+  assert_eq "bok1c4-pane" "$(json_get "$LAYOUT_JSON" "$pane.header.content.mod")" "pane header mod"
+  assert_eq "#504945" "$(json_get "$LAYOUT_JSON" '.divider.color')" "root divider bg2"
+}
+
+test_layout_preview_svg() {
+  local f="$ROOT/app/layouts/bok1c4.svg"
+  assert_file "$f"
+  assert_contains "$(head -c 200 "$f")" "<svg" "preview is an svg"
+  assert_contains "$(cat "$f")" "#fabd2f" "preview uses the yellow accent"
+}
+
+test_apply_installs_layout() {
+  mk_sandbox; load_herd
+  export HERD_REPO="$(mktemp -d)/repo"
+  local a="$HERD_REPO/app" h="$HOME/.config/herdr-app"
+  mkdir -p "$a/layouts" "$HERD_REPO/core"
+  echo '{"id":"root","preview":"layouts/x.svg"}' > "$a/layouts/x.json"
+  echo '<svg/>' > "$a/layouts/x.svg"
+  HERD_OS=linux herd_config_apply
+  assert_eq "$(cat "$a/layouts/x.json")" "$(cat "$h/layouts/x.json")" "layout installed"
+  assert_file "$h/layouts/x.svg"
+}
+
+# One mark(): the glyph element lives in status.js, every mod imports it.
+test_shared_mark() {
+  local s f; s="$(cat "$ROOT/app/mods/_shared/status.js")"
+  assert_contains "$s" 'export function mark(' "status.js exports mark"
+  assert_contains "$s" '.frames(SPINNER' "mark spins with frames"
+  assert_contains "$s" '.loop("opacity"' "mark pulses with loop"
+  for f in spaces agents tabs pane status; do
+    f="$ROOT/app/mods/bok1c4-$f/main.js"; assert_file "$f"
+    assert_not_contains "$(cat "$f")" 'function mark(' "$f has no own mark()"
+    assert_contains "$(cat "$f")" 'mark(' "$f draws statuses with mark()"
+    assert_contains "$(cat "$f")" 'from "./status.js"' "$f imports ./status.js"
+  done
+}
+
+test_no_rounded_corners() {
+  local d
+  for d in $(repo_mods); do
+    assert_not_contains "$(cat "$d/main.js")" '.rounded(' "$d square corners"
+  done
+}
+
+test_tabs_look() {
+  local f; f="$(cat "$ROOT/app/mods/bok1c4-tabs/main.js")"
+  assert_contains "$f" '"herdr"' "green herdr block"
+  assert_contains "$f" 'PALETTE.green' "herdr block is green"
+  assert_contains "$f" '`${c.index}:`' "tmux-style index"
+  assert_contains "$f" 'PALETTE.bg1' "active tab on bg1"
+  assert_contains "$f" 'hhmm(' "clock"
+  assert_contains "$f" 'self.json' "reads the self name"
+}
+
+test_pane_header_look() {
+  local f; f="$(cat "$ROOT/app/mods/bok1c4-pane/main.js")"
+  # The brackets are drawn as 1px lines so they meet the frame's top border
+  # (a font glyph leaves a gap above it).
+  assert_contains "$f" '┤ <glyph> <program> · <title> ├' "title shape"
+  assert_contains "$f" 'bracket("left"' "left bracket"
+  assert_contains "$f" 'bracket("right"' "right bracket"
+  assert_contains "$f" '.h_full().bg(color)' "bracket stem spans the header"
+  assert_contains "$f" 'PALETTE.yellow' "yellow when focused"
+}
+
+test_status_bar_look() {
+  local f; f="$(cat "$ROOT/app/mods/bok1c4-status/main.js")"
+  assert_contains "$f" '"utf-8"' "utf-8 segment"
+  assert_contains "$f" 'toUpperCase()' "machine name upper case"
+  for c in PALETTE.yellow PALETTE.bg1 PALETTE.aqua PALETTE.bg0_h; do
+    assert_contains "$f" "$c" "status bar uses $c"
+  done
+  assert_contains "$f" 'hhmm(' "clock"
+  assert_contains "$f" 'self.json' "reads the self name"
+  assert_file "$ROOT/app/mods/bok1c4-status/git-branch.svg"
+}
+
+test_brand_penguin() {
+  local d="$ROOT/app/mods/bok1c4-chrome"
+  assert_file "$d/penguin.svg"
+  assert_contains "$(cat "$d/main.js")" 'mods/bok1c4-chrome/penguin.svg' "brand shows the penguin"
+  assert_contains "$(cat "$d/penguin.svg")" '#fabd2f' "penguin feet yellow"
+}
+
+test_clock_helpers() {
+  local s; s="$(cat "$ROOT/app/mods/_shared/status.js")"
+  assert_contains "$s" 'export function hhmm(' "hhmm exported"
+  assert_contains "$s" 'export function untilNextMinute(' "untilNextMinute exported"
 }

@@ -76,3 +76,49 @@ assert_json_sane() { # file-or-string msg
   fi
   return 0
 }
+
+# Flattens a JSON file (no jq/python) to one "path<TAB>value" line per scalar:
+# `.children[1].content.mod	bok1c4-status`. Strings are printed unquoted
+# (escapes kept as written); arrays count from 0.
+json_flat() { # file
+  tr -d '\r' < "$1" | awk '
+    { s = s $0 "\n" }
+    function path(   p, l) {
+      p = ""
+      for (l = 1; l <= d; l++) p = p (type[l] == "o" ? "." key[l] : "[" idx[l] "]")
+      return p
+    }
+    END {
+      n = length(s); d = 0; i = 1
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == "{" || c == "[") {
+          d++; type[d] = (c == "{") ? "o" : "a"; idx[d] = 0; key[d] = ""; wantkey[d] = (c == "{"); i++; continue
+        }
+        if (c == "}" || c == "]") { d--; i++; continue }
+        if (c == ",") { if (type[d] == "a") idx[d]++; else wantkey[d] = 1; i++; continue }
+        if (c == ":") { wantkey[d] = 0; i++; continue }
+        if (c ~ /[ \t\n]/) { i++; continue }
+        if (c == "\"") {
+          j = i + 1; v = ""
+          while (j <= n) {
+            ch = substr(s, j, 1)
+            if (ch == "\\") { v = v ch substr(s, j + 1, 1); j += 2; continue }
+            if (ch == "\"") break
+            v = v ch; j++
+          }
+          i = j + 1
+          if (type[d] == "o" && wantkey[d]) key[d] = v; else print path() "\t" v
+          continue
+        }
+        j = i; v = ""
+        while (j <= n) { ch = substr(s, j, 1); if (ch ~ /[,}\] \t\n]/) break; v = v ch; j++ }
+        i = j; print path() "\t" v
+      }
+    }'
+}
+
+# The value at an exact json_flat path ("" when absent).
+json_get() { # file path
+  json_flat "$1" | awk -F'\t' -v p="$2" '$1 == p { print $2; exit }'
+}

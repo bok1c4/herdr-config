@@ -9,7 +9,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, focused, run, exec, readTextFile, appHome, theme, shared, setShared, setAgentOrder, window, layout } from "herdr";
-import { SPINNER, SPIN_MS, PULSE, RANK, statusGlyph, statusColor, statusPulse, selfName } from "./status.js";
+import { RANK, mark, selfName } from "./status.js";
 
 const FONT = "JetBrains Mono";
 
@@ -32,15 +32,6 @@ function toggleSidebar() {
   // Mods edited before the rail went by width still read the flag.
   setShared("sidebar.collapsed", !narrow());
   run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
-}
-
-// A status glyph: spinner for working (native frames), blocked pulses
-// (native loop), nothing for an unknown status.
-export function mark(status) {
-  return div().w(14).flex_none().text_color(statusColor(status))
-    .when(status === "working", (el) => el.frames(SPINNER, SPIN_MS))
-    .when(statusPulse(status), (el) => el.loop("opacity", PULSE))
-    .child(statusGlyph(status, 0));
 }
 
 // The agent's report as one line. Core keeps an OSC 7501 record

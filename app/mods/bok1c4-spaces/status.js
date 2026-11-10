@@ -1,8 +1,11 @@
 // bok1c4 status icons and machine colors: one source of truth for every
 // bok1c4-* mod. Edit app/mods/_shared/status.js only; `herd config apply`
 // copies it into each app/mods/bok1c4-*/status.js before installing.
-// Pure data and functions (no imports): the mods do the drawing, animating
-// with gpui-kit's native `.frames(SPINNER, SPIN_MS)` and `.loop("opacity", PULSE)`.
+// Data and small functions, plus mark(): the one status glyph element every
+// mod draws, animated with gpui-kit's native `.frames(SPINNER, SPIN_MS)` and
+// `.loop("opacity", PULSE)` (never timers).
+
+import { div } from "gpui-kit";
 
 // Gruvbox dark (docs spec "### 3. Look").
 export const PALETTE = {
@@ -104,4 +107,55 @@ export async function selfName(exec, readTextFile, file) {
   } catch {
     return "local";
   }
+}
+
+// A status glyph element: spinner for working (native frames), blocked
+// pulses (native loop), nothing drawn for an unknown status. `w`: its width.
+export function mark(status, w = 14) {
+  return div().w(w).flex_none().text_color(statusColor(status))
+    .when(status === "working", (el) => el.frames(SPINNER, SPIN_MS))
+    .when(statusPulse(status), (el) => el.loop("opacity", PULSE))
+    .child(statusGlyph(status, 0));
+}
+
+// Ids (of `label`: "herdr.space" or "herdr.tab") whose terminals report an
+// error; agents() and spaces() have no error, the core's terminals() do.
+// Remote terminals (`vps/t7`) label with ids local to that machine.
+export function erroredIds(terms, label) {
+  const out = new Set();
+  for (const k of terms ?? []) {
+    const id = k.labels?.[label];
+    if (k.status !== "error" || !id) continue;
+    const at = String(k.address ?? "");
+    out.add(at.includes("/") ? `${at.split("/")[0]}/${id}` : id);
+  }
+  return out;
+}
+
+// "14:32" (local time).
+export function hhmm(date = new Date()) {
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+// ms until the next minute starts (a clock redraws then, not every second).
+export function untilNextMinute(now = Date.now()) {
+  return 60000 - (now % 60000) + 50;
+}
+
+// A program's short tmux-like name: "claude", "nvim", a shell's own name
+// ("powershell", "bash"). `p`: a Program from panes()/agents().
+export function programLabel(p) {
+  if (!p) return "";
+  const key = String(p.key ?? "");
+  if (p.shell || !key || key === "program" || key === "agent") return String(p.name || key).toLowerCase();
+  return key;
+}
+
+// A folder for people: home as "~", forward slashes.
+export function tildePath(cwd, home) {
+  if (!cwd) return "";
+  const c = String(cwd).replace(/\\/g, "/"), h = String(home ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  if (h && c.toLowerCase() === h.toLowerCase()) return "~";
+  if (h && c.toLowerCase().startsWith(h.toLowerCase() + "/")) return "~" + c.slice(h.length);
+  return c;
 }
