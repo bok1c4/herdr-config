@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Test stub: logs "curl <args>"; exits with $STUB_DIR/curl.rc (default 0). With -o FILE writes $STUB_DIR/curl.out (default empty) to it.
+echo "curl $*" >> "${STUB_LOG:-/dev/null}"
+out=""
+while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
+rc=0; [ -f "$STUB_DIR/curl.rc" ] && rc="$(cat "$STUB_DIR/curl.rc")"
+[ "$rc" -ne 0 ] && exit "$rc"
+if [ -n "$out" ]; then if [ -f "$STUB_DIR/curl.out" ]; then cp "$STUB_DIR/curl.out" "$out"; else : > "$out"; fi; fi
+exit 0

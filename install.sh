@@ -26,6 +26,16 @@ inst_os() {
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# Download URL to a temp file (so a curl failure is not masked by a pipe), then run it with $2.
+run_remote_installer() {
+  local url="$1" shell="$2" tmp rc
+  tmp="$(mktemp)" || return 1
+  if ! curl -fsSL -o "$tmp" "$url"; then rm -f "$tmp"; warn "download failed: $url"; return 1; fi
+  "$shell" "$tmp"; rc=$?
+  rm -f "$tmp"
+  return $rc
+}
+
 step_prerequisites() {
   step prerequisites || return 0
   have git || die "git is missing; install it first (macOS: xcode-select --install; Ubuntu: sudo apt install git)"
@@ -43,20 +53,20 @@ step_herdr_app() {
   step herdr-app || return 0
   if have herdr-app; then say "herdr-app already installed"; return 0; fi
   # Official installer (https://herdr.dev): installs the app and herdr-core if missing.
-  curl -fsSL https://releases.herdr.dev/app/install.sh | sh || die "Herdr app install failed; download from https://herdr.dev"
+  run_remote_installer https://releases.herdr.dev/app/install.sh sh || die "Herdr app install failed; download from https://herdr.dev"
 }
 
 step_herdr_core() {
   step herdr-core || return 0
   if have hc || [ -x "$HOME/.local/bin/hc" ]; then say "hc already installed"; return 0; fi
-  curl -fsSL https://releases.herdr.dev/core/install.sh | sh || die "herdr-core install failed; see https://herdr.dev"
+  run_remote_installer https://releases.herdr.dev/core/install.sh sh || die "herdr-core install failed; see https://herdr.dev"
   [ "$HEADLESS" -eq 1 ] && say "(headless alternative: from another machine run: hc machine add <host> --name <name> --install)"
 }
 
 step_claude_code() {
   step claude-code || return 0
   if have claude || [ -x "$HOME/.local/bin/claude" ]; then say "claude already installed"; return 0; fi
-  curl -fsSL https://claude.ai/install.sh | bash || warn "Claude Code install failed; see https://code.claude.com/docs/en/setup"
+  run_remote_installer https://claude.ai/install.sh bash || warn "Claude Code install failed; see https://code.claude.com/docs/en/setup"
 }
 
 step_ssh_key() {

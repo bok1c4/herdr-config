@@ -21,6 +21,14 @@ function Step($name) {
 
 function Have($cmd) { return [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 
+# Run a native command with ErrorActionPreference=Continue (PS 5.1 turns native stderr into
+# terminating errors under Stop), discard its output, and return its exit code.
+function Invoke-Native([scriptblock]$Cmd) {
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $Cmd *> $null; return $LASTEXITCODE } finally { $ErrorActionPreference = $old }
+}
+
 function Find-Bash {
     # Git Bash: <git root>\bin\bash.exe, found via `git --exec-path` or `where git`.
     $roots = @()
@@ -51,7 +59,8 @@ function Invoke-Herd {
     $bash = Find-Bash
     if (-not $bash) { Die 'Git Bash (bash.exe) not found; install Git for Windows' }
     $herd = (Join-Path $Repo 'bin\herd') -replace '\\', '/'
-    & $bash $herd @HerdArgs
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { & $bash $herd @HerdArgs } finally { $ErrorActionPreference = $old }
 }
 
 function Machine-Name {
@@ -67,8 +76,8 @@ function Machine-Name {
 if (Step 'prerequisites') {
     if (-not (Have 'git')) { Die 'git is missing; install Git for Windows from https://git-scm.com/downloads/win' }
     if (-not (Have 'gh')) { Die 'gh is missing; install from https://cli.github.com then run: gh auth login' }
-    & gh auth status *> $null
-    if ($LASTEXITCODE -ne 0) { Die 'gh is not signed in; run: gh auth login' }
+    $rc = Invoke-Native { gh auth status }
+    if ($rc -ne 0) { Die 'gh is not signed in; run: gh auth login' }
     if (-not (Have 'ssh')) { Die 'OpenSSH client is missing (Settings > Optional features > OpenSSH Client)' }
     if (-not (Have 'tailscale') -and -not (Test-Path 'C:\Program Files\Tailscale')) {
         Warn 'Tailscale not found. Install from https://tailscale.com/download and sign in.'
@@ -110,8 +119,8 @@ if (Step 'ssh-key') {
     New-Item -ItemType Directory -Force $ssh | Out-Null
     $key = Join-Path $ssh 'id_ed25519'
     if (-not (Test-Path $key)) {
-        & ssh-keygen -t ed25519 -N '""' -f $key -C "$env:USERNAME@$($env:COMPUTERNAME.ToLower())" | Out-Null
-        if ($LASTEXITCODE -ne 0) { Die 'ssh-keygen failed' }
+        $rc = Invoke-Native { ssh-keygen -t ed25519 -N '""' -f $key -C "$env:USERNAME@$($env:COMPUTERNAME.ToLower())" }
+        if ($rc -ne 0) { Die 'ssh-keygen failed' }
     }
     Say ('public key: ' + (Get-Content "$key.pub" -Raw).Trim())
 }
@@ -122,10 +131,10 @@ if (Step 'register') {
     $res = (Invoke-Herd @('register', $name, $env:USERNAME, 'windows') | Select-Object -Last 1)
     Say "register: $res"
     if ($res -eq 'changed') {
-        & git -C $Repo add machines.txt ssh/authorized_keys
-        & git -C $Repo commit -m "chore: register $name" | Out-Null
-        & git -C $Repo push
-        if ($LASTEXITCODE -ne 0) {
+        $null = Invoke-Native { git -C $Repo add machines.txt ssh/authorized_keys }
+        $null = Invoke-Native { git -C $Repo commit -m "chore: register $name" }
+        $rc = Invoke-Native { git -C $Repo push }
+        if ($rc -ne 0) {
             Warn "push failed. Push manually: git -C `"$Repo`" push   (then run 'herd sync' on the other devices)"
         }
     }

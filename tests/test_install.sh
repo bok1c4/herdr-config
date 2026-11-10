@@ -62,3 +62,25 @@ test_install_ps1_dry_run() {
   got="$(printf '%s\n' "$out" | sed -n 's/^\[dry-run\] step: //p' | tr '\n' ' ' | sed 's/ $//')"
   assert_eq "prerequisites herdr-app herdr-core claude-code ssh-key register sync path-herd autostart admin-steps checklist" "$got" "ps1 steps"
 }
+
+test_remote_installer_curl_failure_is_fatal() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  echo 22 > "$STUB_DIR/curl.rc"
+  local out rc
+  # no hc/herdr-app on PATH needed: stub the presence checks away
+  have() { return 1; }
+  rc=0; out="$( (step_herdr_core) 2>&1 )" || rc=$?
+  [ "$rc" -ne 0 ] || { echo "core step succeeded despite curl failure"; return 1; }
+  assert_contains "$out" "herdr-core install failed" "die message"
+  rc=0; out="$( (step_herdr_app) 2>&1 )" || rc=$?
+  [ "$rc" -ne 0 ] || { echo "app step succeeded despite curl failure"; return 1; }
+  assert_contains "$out" "Herdr app install failed" "die message"
+}
+
+test_remote_installer_runs_downloaded_script() {
+  mk_sandbox
+  INSTALL_LIB_ONLY=1 source "$ROOT/install.sh"
+  echo 'echo ran-ok' > "$STUB_DIR/curl.out"
+  assert_eq ran-ok "$(run_remote_installer https://x.test/i.sh sh)" "runs script"
+}
