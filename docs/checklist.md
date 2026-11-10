@@ -22,4 +22,4 @@ Follow `docs/new-device.md` on each: Tailscale, `gh auth login`, clone, `./insta
 ## Undo
 - Ctrl+Alt+Shift+Esc in Herdr sets the layout and keys aside (back to the default screen).
 - Overwritten config files are kept as `<file>.bak-<timestamp>`.
-- Remove autostart: `reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v herdr-core /f`; remove `%LOCALAPPDATA%\Microsoft\WindowsApps\herd.cmd`; delete the `# >>> herdr-config >>>` block in `~/.ssh/config`.
+- Remove autostart: `reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v herdr-core /f`; remove `%LOCALAPPDATA%\Microsoft\WindowsApps\herd.cmd` and `%LOCALAPPDATA%\Microsoft\WindowsApps\herd` (the sh shim); delete the `# >>> herdr-config >>>` block in `~/.ssh/config`.

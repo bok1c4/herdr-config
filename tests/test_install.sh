@@ -118,6 +118,16 @@ test_install_ps1_writes_sh_shim_and_parses() {
   assert_contains "$body" 'UTF8Encoding($false)' "no BOM"
   assert_contains "$body" "-join \"\`n\"" "LF joins"
   assert_contains "$body" "Join-Path \$dir 'herd'" "extensionless name"
-  ps1="$(cygpath -w "$ROOT/install.ps1")"
-  out="$(powershell.exe -NoProfile -Command "\$e=\$null;[void][Management.Automation.Language.Parser]::ParseFile('$ps1',[ref]\$null,[ref]\$e); if(\$e){\$e|%{\$_.Message}; exit 1}" 2>&1 | tr -d '\r')" || { echo "parse errors: $out"; return 1; }
+  out="$(ps1_parse_check "$ROOT/install.ps1")"
+  assert_contains "$out" "PARSE_OK" "install.ps1 parses: $out"
+  local bad; bad="$(mktemp -d)/bad.ps1"; printf 'if ($x { Write-Host "oops"
+' > "$bad"
+  out="$(ps1_parse_check "$bad")"
+  assert_not_contains "$out" "PARSE_OK" "broken script must not parse"
+}
+
+# Prints PARSE_OK only when PowerShell parses the file without errors.
+ps1_parse_check() { # file
+  local w; w="$(cygpath -w "$1")"
+  powershell.exe -NoProfile -Command "\$e=\$null;[void][Management.Automation.Language.Parser]::ParseFile('$w',[ref]\$null,[ref]\$e); if(\$e){\$e|%{\$_.Message}}else{'PARSE_OK'}" 2>&1 | tr -d '\r'
 }
